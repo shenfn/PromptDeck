@@ -1,0 +1,467 @@
+/* 山脊项目主页（管理中心 home 页） */
+
+.ridge-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--pd-bg);
+  color: var(--pd-text);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.ridge-page * {
+  box-sizing: border-box;
+}
+
+.ridge-page .wrap {
+  max-width: 1330px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 28px 24px;
+}
+
+.ridge-page nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 60px;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.ridge-page nav::-webkit-scrollbar { display: none; }
+
+.ridge-page nav button {
+  flex: none;
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--pd-text-2);
+  cursor: pointer;
+  transition: color .14s;
+}
+
+.ridge-page nav button:hover {
+  color: #b3542a;
+}
+
+.ridge-page nav button:focus-visible {
+  outline: 2px solid var(--pd-focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.ridge-page nav .active {
+  font-weight: 650;
+  color: #152732;
+}
+
+.ridge-page nav .active:before {
+  content: "●";
+  color: #e76c37;
+  margin-right: 7px;
+}
+
+.ridge-page small {
+  font-size: 12px;
+  color: var(--pd-text-2);
+}
+
+.ridge-page .hero {
+  position: relative;
+  background: var(--pd-deep);
+  color: #fff;
+  border-radius: 18px;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 32px 4%;
+  box-shadow: 0 9px 25px #1b273010;
+}
+
+.ridge-page canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+}
+
+.ridge-page .hero:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #102536 1%, #102536da 31%, transparent 76%);
+  z-index: -1;
+}
+
+.ridge-page .hero small {
+  color: #b9ccda;
+  letter-spacing: 1px;
+}
+
+.ridge-page .hero h1 {
+  font-family: "Microsoft YaHei", "Microsoft YaHei UI", sans-serif;
+  font-weight: 600;
+  font-size: 38px;
+  line-height: 1.2;
+  margin: 14px 0;
+  letter-spacing: 1px;
+}
+
+.ridge-page .hero p {
+  max-width: 55%;
+  color: #dde6eb;
+  line-height: 1.9;
+  margin: 0 0 24px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ridge-page .hero .line {
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.ridge-page .hero button {
+  border-radius: 8px;
+  padding: 10px 18px;
+  background: #ffffff12;
+  color: #fff;
+  border: 1px solid #ffffff35;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: .16s;
+  flex-shrink: 0;
+}
+
+.ridge-page .hero button:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.12);
+}
+
+.ridge-page .hero button:focus-visible {
+  outline: 2px solid #ffd0b5;
+  outline-offset: 2px;
+}
+
+.ridge-page .hero .solid {
+  background: var(--pd-primary);
+  color: var(--pd-primary-ink);
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.ridge-page .serial {
+  position: absolute;
+  bottom: 24px;
+  right: 30px;
+  font: 12px monospace;
+  letter-spacing: 3px;
+}
+
+.ridge-page main {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 6%;
+  margin: 26px 0 0;
+}
+
+.ridge-page h2 {
+  font-size: 18px;
+  margin: 0;
+  font-weight: 650;
+}
+
+.ridge-page section {
+  min-width: 0;
+}
+
+.ridge-page section > .line {
+  margin-bottom: 14px;
+}
+
+.ridge-page .line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ridge-page .right {
+  margin-left: auto;
+}
+
+.ridge-page .paper,
+.ridge-page .path {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 14px;
+  padding: 15px 0;
+  border: 0;
+  border-top: 1px solid #ddddd6;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: padding-left .16s, color .16s;
+  border-radius: 0;
+}
+
+.ridge-page .paper span,
+.ridge-page .path span {
+  min-width: 0;
+  flex: 1;
+}
+
+.ridge-page .paper strong,
+.ridge-page .path code {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ridge-page .paper strong {
+  font-weight: 550;
+  font-size: 15px;
+}
+
+.ridge-page .paper i {
+  font: 16px Georgia, serif;
+  font-style: normal;
+  color: #ad512e;
+  background: #f7e5da;
+  padding: 9px;
+  border-radius: 8px;
+  flex: none;
+}
+
+.ridge-page .paper small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ridge-page .paper:hover,
+.ridge-page .path:hover {
+  padding-left: 6px;
+  color: #b3542a;
+}
+
+.ridge-page .paper:focus-visible,
+.ridge-page .path:focus-visible {
+  outline: 2px solid var(--pd-focus);
+  outline-offset: 2px;
+}
+
+.ridge-page .path {
+  padding: 11px 0;
+}
+
+.ridge-page .path code {
+  font-size: 12px;
+  color: #69777e;
+}
+
+.ridge-page .path svg {
+  color: #aa683e;
+  flex: none;
+}
+
+.ridge-page .path em {
+  font-style: normal;
+  color: #717f84;
+  flex: none;
+}
+
+.ridge-page .path span {
+  display: block;
+}
+
+.ridge-page footer {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 0 8px;
+  border-top: 1px solid #ddd;
+  color: #687379;
+  font-size: 12px;
+}
+
+.ridge-page footer .right {
+  color: #ac502a;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ridge-page footer .right:hover {
+  text-decoration: underline;
+}
+
+.ridge-page .start-empty {
+  margin: 30px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+/* ---------- 右侧阅读抽屉 ---------- */
+
+dialog.ridge-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(560px, 100%);
+  height: 100dvh;
+  max-height: none;
+  max-width: none;
+  border: 0;
+  background: var(--pd-surface);
+  color: var(--pd-text);
+  padding: 28px 30px;
+  box-shadow: -12px 0 50px #0002;
+  overflow: auto;
+  box-sizing: border-box;
+  color-scheme: light;
+}
+
+dialog.ridge-drawer::backdrop {
+  background: #10253770;
+  backdrop-filter: blur(4px);
+}
+
+dialog.ridge-drawer[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: ridge-enter .2s ease-out;
+}
+
+@keyframes ridge-enter {
+  from { transform: translateX(40px); opacity: .4; }
+}
+
+dialog.ridge-drawer h2 {
+  font-size: 22px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+dialog.ridge-drawer .line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+dialog.ridge-drawer .line .right {
+  margin-left: auto;
+}
+
+dialog.ridge-drawer .entry-meta {
+  display: block;
+  font-size: 12.5px;
+  color: var(--pd-text-2);
+}
+
+dialog.ridge-drawer .drawer-actions {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+dialog.ridge-drawer .md-view {
+  padding-right: 4px;
+}
+
+dialog.ridge-drawer .paper {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 0;
+  border: 0;
+  border-top: 1px solid var(--pd-line-2);
+  background: none;
+  color: var(--pd-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+dialog.ridge-drawer .paper:hover {
+  color: #b3542a;
+  padding-left: 5px;
+}
+
+dialog.ridge-drawer .paper span {
+  min-width: 0;
+  flex: 1;
+  display: block;
+}
+
+dialog.ridge-drawer .paper strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+  font-size: 14.5px;
+}
+
+dialog.ridge-drawer .paper small {
+  display: block;
+  font-size: 12px;
+  color: var(--pd-text-2);
+}
+
+dialog.ridge-drawer .paper i {
+  font: 14px Georgia, serif;
+  font-style: normal;
+  color: #ad512e;
+  background: #f7e5da;
+  padding: 7px;
+  border-radius: 7px;
+  flex: none;
+}
+
+dialog.ridge-drawer .drawer-notice {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--pd-ok);
+}
+
+dialog.ridge-drawer .ui-input {
+  width: 100%;
+  height: 40px;
+}
+
+.ridge-page .hint {
+  position: fixed;
+  bottom: 20px;
+  left: 45%;
+  background: var(--pd-deep);
+  color: #fff;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  z-index: 20;
+}
+
+@media (max-width: 1020px) {
+  .ridge-page .wrap { padding: 0 20px 20px; }
+  .ridge-page main { grid-template-columns: 1fr; gap: 24px; }
+  .ridge-page .hero p { max-width: 78%; }
+  .ridge-page .hero h1 { font-size: 30px; }
+}

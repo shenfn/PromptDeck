@@ -1,0 +1,173 @@
+/* 面板跨类型检索（指令 / 项目资料 / 随手记 / 中转站 / 项目）与资料预览
+   沿用 App.css 的 .panel / .list / .item / .overlay 结构，这里只补充新增部分 */
+
+.search-results {
+  padding-top: 4px;
+}
+
+.sr-group + .sr-group {
+  margin-top: 6px;
+}
+
+.sr-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .06em;
+  color: var(--pd-text-3, #74818a);
+}
+
+.sr-group-title {
+  white-space: nowrap;
+}
+
+.sr-group-count {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--pd-surface-2, #f1efe9);
+  color: var(--pd-text-2, #52626b);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: center;
+  letter-spacing: 0;
+}
+
+.sr-item {
+  padding: 7px 10px;
+  margin-bottom: 3px;
+}
+
+.sr-item .item-head {
+  min-width: 0;
+}
+
+.sr-item .title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sr-sub {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--pd-text-3, #74818a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item-head .sr-sub {
+  margin-top: 0;
+  flex: none;
+}
+
+.sr-badge {
+  flex: none;
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 低饱和分类色，和山脊浅色主题一致 */
+.sr-badge-prompt {
+  background: #e3edf3;
+  color: #1d4a63;
+}
+
+.sr-badge-doc {
+  background: #fdeee2;
+  color: #8a4a1f;
+}
+
+.sr-badge-note {
+  background: #e3f0ea;
+  color: #1f6b52;
+}
+
+.sr-badge-clip {
+  background: #ecebe6;
+  color: #56636b;
+}
+
+.sr-badge-project {
+  background: #e9e9f5;
+  color: #444a7a;
+}
+
+.search-empty {
+  padding: 34px 20px;
+  line-height: 1.7;
+}
+
+.search-empty small {
+  display: block;
+  margin-top: 8px;
+  max-width: 460px;
+  margin-left: auto;
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--pd-text-3, #74818a);
+}
+
+/* ---------- 资料预览 overlay ---------- */
+
+.doc-preview .overlay-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.doc-preview .overlay-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.doc-preview .overlay-hint {
+  line-height: 1.5;
+  text-align: right;
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-preview .md-view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px 10px;
+  background: #fbfaf6;
+  border: 1px solid var(--pd-line, #deddd8);
+  border-radius: 10px;
+  user-select: text;
+}
+
+.doc-preview .overlay-actions {
+  flex: none;
+}
+
+/* ---------- 底部状态提示 ---------- */
+
+.footer-left {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sr-flash {
+  color: #8a4a1f;
+  font-weight: 600;
+}

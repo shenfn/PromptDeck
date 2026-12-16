@@ -1,0 +1,166 @@
+dialog.handoff.inbox {
+  width: min(1100px, 96vw);
+  height: min(780px, 95vh);
+  max-width: 96vw;
+  max-height: 95vh;
+}
+
+.inbox .cap-state {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--pd-surface-2);
+  color: var(--pd-text-2);
+  white-space: nowrap;
+}
+
+.inbox .cap-state.on {
+  background: var(--pd-ok-bg);
+  color: var(--pd-ok);
+}
+
+.inbox .inbox-meta {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+.inbox .inbox-meta .ui-field {
+  min-width: 200px;
+  flex: 1;
+  max-width: 360px;
+}
+
+.inbox .inbox-meta .ui-field > select {
+  width: 100%;
+}
+
+.inbox .hd-actions .ui-select {
+  height: 30px;
+  font-size: 12.5px;
+}
+
+.inbox .shot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  background: #f1efe9;
+  border: 1px solid var(--pd-line-2);
+  border-radius: 10px;
+  padding: 8px;
+}
+
+.inbox .shot img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.inbox article pre {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  background: #fbfaf6;
+  border: 1px solid var(--pd-line-2);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.inbox-settings {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+  padding: 14px 18px 16px;
+  line-height: 1.65;
+}
+
+.inbox-settings p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--pd-text-2);
+}
+
+.inbox-settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--pd-text-2);
+}
+
+.inbox-settings label.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--pd-text);
+  font-size: 13px;
+}
+
+.inbox-settings input[type="checkbox"] {
+  accent-color: var(--pd-primary);
+}
+
+.inbox-settings .ui-input {
+  width: 100%;
+}
+
+.inbox-settings section {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--pd-text-2);
+}
+
+.inbox-settings section small {
+  font-size: 12px;
+  color: var(--pd-text-2);
+}
+
+.inbox-settings-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--pd-line-2);
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 760px) {
+  dialog.handoff.inbox {
+    width: 96vw;
+    height: 95vh;
+    max-width: 96vw;
+    max-height: 95vh;
+    border-radius: 12px;
+  }
+  .inbox .dlg-head,
+  .inbox .dlg-body,
+  .inbox-settings {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .inbox .dlg-title {
+    gap: 6px;
+  }
+  .inbox .inbox-meta .ui-field {
+    min-width: 150px;
+  }
+}

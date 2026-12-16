@@ -2405,7 +2405,9 @@ dependencies = [
 name = "promptdeck"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "enigo",
+ "image",
  "serde",
  "serde_json",
  "tauri",

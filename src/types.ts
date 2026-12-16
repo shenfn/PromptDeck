@@ -23,6 +23,8 @@ export type ProjectPaths = {
 };
 
 export type Project = {
+  parentId?: string;
+  notes?: string[];
   id: string;
   name: string;
   paths: ProjectPaths;
@@ -40,6 +42,57 @@ export type RenderCtx = {
 };
 
 export type RenderCtxRaw = Omit<RenderCtx, "date">;
+
+// ============ 随手记 / 待办 / 偏好设置 ============
+
+export type NoteAsset = {
+  id: string;
+  name: string;
+  mime: string;
+};
+
+export type Note = {
+  id: string;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  /** 用户确认归属的项目；空字符串表示未归类 */
+  project: string;
+  /** 新建当时的当前项目，只作为可选归属建议，不自动归类 */
+  originProject: string;
+  /** 来源上下文：wheel / workbench / tray / project 等 */
+  source: string;
+  body: string;
+  assets: NoteAsset[];
+};
+
+export type Todo = {
+  id: string;
+  text: string;
+  done: boolean;
+  project: string;
+  createdAt: number;
+  doneAt: number;
+};
+
+export type WheelFunction =
+  | "switch-project"
+  | "project-docs"
+  | "note"
+  | "todo"
+  | "workbench"
+  | "tray"
+  | "prompts"
+  | "handoff"
+  | "composer"
+  | "search"
+  | "manager";
+
+export type Prefs = {
+  wheel?: { directions?: WheelFunction[]; pinnedProjects?: string[] };
+  recentProjects?: string[];
+  [key: string]: unknown;
+};
 
 export type Draft = {
   id: string;

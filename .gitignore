@@ -23,6 +23,22 @@ dist-ssr
 *.sln
 *.sw?
 
+# 真实数据永远不提交：仓库只放 docs/模板/ 下的模板
+# 真实项目记忆、真实初始化方案、真实导出/备份都只留在本机
+docs/项目记忆/
+PromptDeck-Plan.json
+*.before-*.json
+projects.json
+prompts/
+records/
+PromptDeck-Data/
+
 # Local-only files
 probe-log.txt
 docs/项目交接文档.md
+
+# 构建产物与归档（不进版本库）
+archive/
+*.exe
+*.pdb
+*.zip

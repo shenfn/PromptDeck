@@ -2,7 +2,10 @@
 #![cfg(windows)]
 
 use std::time::Duration;
-use windows_sys::Win32::Foundation::{CloseHandle, RECT};
+use windows_sys::Win32::Foundation::{CloseHandle, POINT, RECT};
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows_sys::Win32::Security::{
     GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenIntegrityLevel,
     TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
@@ -13,10 +16,62 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-    SetForegroundWindow, SetWindowPos, ShowWindow, SwitchToThisWindow, SystemParametersInfoW,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SPI_GETWORKAREA, SW_RESTORE, SW_SHOW,
+    BringWindowToTop, GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, SetForegroundWindow, SetWindowPos, ShowWindow, SwitchToThisWindow,
+    SystemParametersInfoW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SPI_GETWORKAREA, SW_RESTORE,
+    SW_SHOW,
 };
+
+/// 光标位置（物理像素）
+pub fn cursor_pos() -> (i32, i32) {
+    unsafe {
+        let mut p = POINT { x: 0, y: 0 };
+        if GetCursorPos(&mut p) != 0 {
+            (p.x, p.y)
+        } else {
+            (0, 0)
+        }
+    }
+}
+
+/// 光标所在显示器的可用工作区（物理像素，不含任务栏）
+pub fn work_area_for_cursor() -> (i32, i32, i32, i32) {
+    unsafe {
+        let (x, y) = cursor_pos();
+        let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        if !mon.is_null() {
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(mon, &mut info) != 0 {
+                let r = info.rcWork;
+                return (r.left, r.top, r.right, r.bottom);
+            }
+        }
+        let mut wa = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut _ as *mut _, 0);
+        (wa.left, wa.top, wa.right, wa.bottom)
+    }
+}
+
+/// 移动并调整窗口大小（物理像素），不改 Z 序也不激活
+pub fn place_window(hwnd: isize, x: i32, y: i32, w: i32, h: i32) -> bool {
+    unsafe {
+        SetWindowPos(
+            hwnd as _,
+            std::ptr::null_mut(),
+            x,
+            y,
+            w,
+            h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        ) != 0
+    }
+}
 
 pub fn foreground_window() -> isize {
     unsafe { GetForegroundWindow() as isize }

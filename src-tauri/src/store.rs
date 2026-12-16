@@ -56,6 +56,10 @@ pub struct Project {
     pub name: String,
     #[serde(default)]
     pub paths: ProjectPaths,
+    #[serde(default)]
+    pub parent_id: String,
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 /// 管理中心保存指令时的输入
@@ -107,6 +111,38 @@ pub fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+static UUID_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 本机唯一 ID（36 位 uuid 形状）：时间 + 进程号 + 递增计数混合，避免额外依赖
+pub fn new_uuid() -> String {
+    use std::sync::atomic::Ordering;
+    let n = UUID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let t = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mut x = t ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ ((std::process::id() as u64) << 32);
+    if x == 0 {
+        x = 0x1234_5678_9ABC_DEF0;
+    }
+    let mut next = move || {
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    };
+    let a = next();
+    let b = next();
+    format!(
+        "{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}",
+        a as u32,
+        (a >> 32) as u16,
+        ((a >> 48) as u16) & 0x0fff,
+        ((b as u16) & 0x3fff) | 0x8000,
+        (b >> 16) & 0x0000_ffff_ffff_ffff
+    )
 }
 
 /// 共享资产目录：环境变量 PROMPTDECK_DATA > settings.json > 默认 Documents\PromptDeck-Data
@@ -396,12 +432,44 @@ pub fn load_projects() -> Vec<Project> {
         .unwrap_or_default()
 }
 
+fn validate_tree(projects: &[Project]) -> Result<(), String> {
+    let mut parents = std::collections::HashMap::new();
+    for p in projects {
+        if p.id.trim().is_empty() || p.name.trim().is_empty() || parents.insert(p.id.as_str(), p.parent_id.as_str()).is_some() {
+            return Err("请检查空名称或重复的项目 ID".into());
+        }
+    }
+    for p in projects {
+        let mut id = p.parent_id.as_str();
+        let mut seen = std::collections::HashSet::new();
+        while !id.is_empty() {
+            if !seen.insert(id) { return Err("项目不能循环归属".into()); }
+            id = *parents.get(id).ok_or("上级项目不存在")?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn project_tree_compatibility() {
+    let mut root: Project = serde_json::from_str(r#"{"id":"a","name":"A"}"#).unwrap();
+    let child: Project = serde_json::from_str(r#"{"id":"b","name":"B","parentId":"a"}"#).unwrap();
+    assert!(root.parent_id.is_empty());
+    assert!(validate_tree(&[root.clone(),child.clone()]).is_ok());
+    assert!(validate_tree(&[child.clone()]).is_err());
+    root.parent_id = "b".into();
+    assert!(validate_tree(&[root,child]).is_err());
+}
+
 pub fn save_projects(projects: &[Project]) -> Result<(), String> {
+    validate_tree(projects)?;
     fs::create_dir_all(shared_dir()).map_err(|e| e.to_string())?;
     let json = serde_json::json!({ "projects": projects });
     let text = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
-    write_json_atomic(&projects_path(), &text);
-    Ok(())
+    let path = projects_path();
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    fs::rename(tmp, path).map_err(|e| e.to_string())
 }
 
 /// 首次运行：不存在 projects.json 时种一个指向本仓库的示例项目
@@ -410,6 +478,8 @@ pub fn ensure_projects() -> Option<String> {
         return None;
     }
     let demo = Project {
+        notes: vec![],
+        parent_id: String::new(),
         id: "promptdeck".into(),
         name: "PromptDeck".into(),
         paths: ProjectPaths {

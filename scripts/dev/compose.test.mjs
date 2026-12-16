@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {eligible,defaults,resolvePath,material} from '../../src/compose.ts';
+const doc=(id,project,kind,shared)=>({id,project,kind,shared,time:Number(id),title:id,body:'summary'});
+const docs=[doc('1','A'),doc('2','A','交接'),doc('3','B','交接',['A']),doc('4','A','长期记忆'),doc('5','A','短期记忆'),doc('6','B','长期记忆'),doc('7','B','长期记忆',['*']),doc('8','A','数据库'),doc('9','B','服务器',['*'])];
+const rows=eligible(docs,'A');
+assert.deepEqual(rows.map(d=>d.id),['7','5','4','3','2','1']);
+assert.deepEqual(defaults(rows,'A'),['4','2']);
+assert.deepEqual(defaults(eligible(docs,'C'),'C'),[]);
+assert.deepEqual(defaults(eligible(docs.slice(0,1),'A'),'A'),['1']);
+assert.equal(resolvePath('D:\\Apps','docs/spec.md'),'D:\\Apps\\docs\\spec.md');
+assert.equal(resolvePath('D:\\Apps','E:\\spec.md'),'E:\\spec.md');
+const handoff={...docs[1],path:'source.md',snapshot:'old-contents'};
+assert.match(material(handoff,false),/source.md/);
+assert.doesNotMatch(material(handoff,false),/old-contents/);
+assert.match(material(handoff,true),/old-contents/);
+assert.doesNotMatch(material(handoff,true),/source.md/);
+console.log('10 checks passed');

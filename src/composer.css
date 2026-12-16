@@ -1,0 +1,222 @@
+dialog.handoff.composer {
+  width: min(1100px, 96vw);
+  height: min(760px, 95vh);
+  max-width: 96vw;
+  max-height: 95vh;
+}
+
+.composer .dlg-body {
+  padding-top: 12px;
+}
+
+.composer-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+.composer-bar .ui-field {
+  flex: 1 1 190px;
+  min-width: 160px;
+}
+
+.composer-bar .ui-field > select {
+  width: 100%;
+}
+
+.mode-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--pd-control-h);
+}
+
+.compose-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 34%) minmax(0, 1fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+}
+
+.compose-grid aside {
+  overflow: auto;
+  padding-right: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.compose-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compose-sec h4 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--pd-text);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.compose-sec h4 small {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--pd-text-3);
+}
+
+.compose-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--pd-text-2);
+  line-height: 1.6;
+}
+
+.compose-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.compose-check:hover {
+  background: var(--pd-surface-2);
+}
+
+.compose-check.checked {
+  background: #fdf2ea;
+  border-color: #ffd4bd;
+}
+
+.compose-check input {
+  accent-color: var(--pd-primary);
+  margin: 0;
+  flex: none;
+}
+
+.compose-check > span {
+  min-width: 0;
+  flex: 1;
+}
+
+.compose-check small {
+  width: 100%;
+  color: var(--pd-danger);
+  font-size: 11.5px;
+  padding-left: 20px;
+}
+
+.compose-check small.compose-meta {
+  color: var(--pd-text-2);
+  font-size: 11.5px;
+  padding-left: 20px;
+}
+
+.compose-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.compose-preview-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+.compose-preview-head span {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.compose-preview-head small {
+  font-size: 11.5px;
+  color: var(--pd-text-3);
+}
+
+.compose-preview textarea {
+  flex: 1;
+  min-height: 0;
+  background: #fbfaf6;
+  font-size: 13px;
+  line-height: 1.65;
+  user-select: text;
+  resize: none;
+}
+
+.compose-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex: none;
+  padding-top: 10px;
+  border-top: 1px solid var(--pd-line-2);
+}
+
+.compose-status {
+  font-size: 12.5px;
+  color: var(--pd-text-2);
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compose-status.warn {
+  color: var(--pd-warn-ink);
+}
+
+.compose-count {
+  font-size: 12px;
+  color: var(--pd-text-3);
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  dialog.handoff.composer {
+    width: 96vw;
+    height: 95vh;
+    max-width: 96vw;
+    max-height: 95vh;
+    border-radius: 12px;
+  }
+  .composer .dlg-head,
+  .composer .dlg-body {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .composer-bar .ui-field {
+    flex: 1 1 140px;
+    min-width: 130px;
+  }
+  .compose-grid {
+    grid-template-columns: minmax(180px, 40%) minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+@media (max-width: 560px) {
+  .compose-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, .9fr) minmax(0, 1.1fr);
+  }
+}

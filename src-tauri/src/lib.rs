@@ -14,6 +14,12 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+mod inbox;
+mod notes;
+mod prefs;
+mod todos;
+mod vault;
+mod records;
 mod store;
 
 #[cfg(windows)]
@@ -33,6 +39,41 @@ struct TargetInfo {
 struct AppState {
     target: Mutex<Option<TargetInfo>>,
     shown_at: Mutex<Option<Instant>>,
+    orbit: Mutex<OrbitRuntime>,
+    // 跨窗口请求：窗口还没加载完时事件会丢，所以同时存一份等它来取
+    note_req: Mutex<Option<serde_json::Value>>,
+    peek_req: Mutex<Option<serde_json::Value>>,
+    nav_req: Mutex<Option<serde_json::Value>>,
+}
+
+/// 轮盘可见性与热键会话：每次物理按键只处理一次，收起后的松键被吞掉
+#[derive(Default)]
+struct OrbitRuntime {
+    visible: bool,
+    key_down: bool,
+    swallow_release: bool,
+    docked: bool,
+    child: String,
+    session: u64,
+}
+
+/// 记录“打开前的外部前台窗口”，只认别的进程，避免把 PromptDeck 自己的窗口当目标
+fn capture_target(app: &AppHandle, fg: isize) {
+    if fg == 0 || win::window_pid(fg) == std::process::id() {
+        return;
+    }
+    let pid = win::window_pid(fg);
+    let elevated = win::target_is_higher_integrity(pid);
+    let info = TargetInfo {
+        hwnd: fg,
+        pid,
+        elevated,
+    };
+    log_line(&format!(
+        "show; captured hwnd={} pid={} elevated={}",
+        info.hwnd, info.pid, info.elevated
+    ));
+    *app.state::<AppState>().target.lock().unwrap() = Some(info);
 }
 
 pub fn log_line(msg: &str) {
@@ -70,63 +111,224 @@ fn record_use(id: String) {
 }
 
 /// 把面板提到前台（托盘点击 / 热键唤起共用）
-fn show_panel(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("main") else {
-        return;
+fn show_panel(app: &AppHandle) { show_mode(app, false); }
+
+static WHEEL_AVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn wheel_available() -> bool {
+    WHEEL_AVAILABLE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn mode_label(wheel: bool) -> &'static str {
+    if wheel { "orbit" } else { "main" }
+}
+
+#[tauri::command]
+fn orbit_state(app: AppHandle) -> serde_json::Value {
+    let st = app.state::<AppState>();
+    let (visible, session, docked) = {
+        let rt = st.orbit.lock().unwrap();
+        (rt.visible, rt.session, rt.docked)
     };
-    let state = app.state::<AppState>();
-    *state.shown_at.lock().unwrap() = Some(Instant::now());
-    let own = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-    #[cfg(windows)]
-    {
-        let fg = win::foreground_window();
-        log_line(&format!("show_panel; fg={} own={}", fg, own));
-        if fg != 0 && fg != own {
-            let pid = win::window_pid(fg);
-            let elevated = win::target_is_higher_integrity(pid);
-            let info = TargetInfo {
-                hwnd: fg,
-                pid,
-                elevated,
-            };
+    serde_json::json!({
+        "projects": store::load_projects(),
+        "active": store::active_project_id(),
+        "prefs": prefs::load(),
+        "visible": visible,
+        "session": session,
+        "docked": docked,
+    })
+}
+
+fn show_mode(app: &AppHandle, wheel: bool) {
+    if let Some(win) = app.get_webview_window(mode_label(wheel)) {
+        let state = app.state::<AppState>();
+        *state.shown_at.lock().unwrap() = Some(Instant::now());
+        let own = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+        #[cfg(windows)]
+        {
+            let fg = win::foreground_window();
+            capture_target(app, fg);
+        }
+        if wheel {
+            // 轮盘：先隐藏指令面板，按光标所在显示器居中
+            if let Some(panel) = app.get_webview_window("main") {
+                if panel.is_visible().unwrap_or(false) {
+                    let _ = panel.hide();
+                }
+            }
+            place_orbit_window(app, &win);
+        } else {
+            // 指令面板：轮盘尚未停靠（刚展开、未执行过动作）时让位；已停靠靠左时保留
+            if let Some(orbit) = app.get_webview_window("orbit") {
+                let docked = {
+                    let st = app.state::<AppState>();
+                    let rt = st.orbit.lock().unwrap();
+                    rt.visible && rt.docked
+                };
+                if !docked && orbit.is_visible().unwrap_or(false) {
+                    let _ = orbit.hide();
+                    let st = app.state::<AppState>();
+                    let mut rt = st.orbit.lock().unwrap();
+                    rt.visible = false;
+                    rt.docked = false;
+                }
+            }
+            // 屏幕上方居中（参考 Win+V 位置）
+            #[cfg(windows)]
             log_line(&format!(
-                "show; captured hwnd={} pid={} elevated={}",
-                info.hwnd, info.pid, info.elevated
+                "pos: {}",
+                win::position_top_center(own, PANEL_TOP_RATIO)
             ));
-            *state.target.lock().unwrap() = Some(info);
+            #[cfg(not(windows))]
+            if let Ok(Some(m)) = win.primary_monitor() {
+                let sz = m.size();
+                let sf = m.scale_factor();
+                let x = (sz.width as f64 / sf - PANEL_WIDTH) / 2.0;
+                let y = (sz.height as f64 / sf) * PANEL_TOP_RATIO;
+                let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+            }
+        }
+        let _ = win.show();
+        #[cfg(windows)]
+        let ok = win::force_foreground(own);
+        #[cfg(not(windows))]
+        let ok = win.set_focus().is_ok();
+        let webview_focus = win.as_ref().set_focus().is_ok();
+        log_line(&format!("shown; foreground_ok={ok} webview_focus={webview_focus}"));
+        if !wheel {
+            let _ = app.emit("panel-shown", false);
         }
     }
-    // 屏幕上方居中（参考 Win+V 位置）
+}
+
+/// 按显示器可用区调整并定位轮盘窗口：全尺寸居中，或停靠靠左
+fn place_orbit_window(app: &AppHandle, win: &tauri::WebviewWindow) -> String {
     #[cfg(windows)]
-    log_line(&format!(
-        "pos: {}",
-        win::position_top_center(own, PANEL_TOP_RATIO)
-    ));
-    #[cfg(not(windows))]
-    if let Ok(Some(m)) = win.primary_monitor() {
-        let sz = m.size();
-        let sf = m.scale_factor();
-        let x = (sz.width as f64 / sf - PANEL_WIDTH) / 2.0;
-        let y = (sz.height as f64 / sf) * PANEL_TOP_RATIO;
-        let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+    {
+        let _ = app;
+        let scale = win.scale_factor().unwrap_or(1.0);
+        let hwnd = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+        let (wl, wt, wr, wb) = win::work_area_for_cursor();
+        let css_w = (wr - wl) as f64 / scale;
+        let css_h = (wb - wt) as f64 / scale;
+        let (w, h, x, y) = {
+            let w = 640.0_f64.min(css_w - 8.0).max(320.0);
+            let h = 700.0_f64.min(css_h - 8.0).max(360.0);
+            let x = wl + (((wr - wl) as f64 - w * scale) / 2.0) as i32;
+            let y = wt + (((wb - wt) as f64 - h * scale) / 2.0) as i32;
+            (w, h, x, y)
+        };
+        let pw = (w * scale).round() as i32;
+        let ph = (h * scale).round() as i32;
+        let ok = win::place_window(hwnd, x, y, pw, ph);
+        let msg = format!(
+            "orbit layout full scale={scale} work=({wl},{wt},{wr},{wb}) size={w}x{h} pos=({x},{y}) ok={ok}"
+        );
+        log_line(&msg);
+        msg
     }
-    let _ = win.show();
-    #[cfg(windows)]
-    let ok = win::force_foreground(own);
     #[cfg(not(windows))]
-    let ok = win.set_focus().is_ok();
-    // 把键盘焦点交给 webview，否则按键到不了前端
-    let webview_focus = win.as_ref().set_focus().is_ok();
-    log_line(&format!("shown; foreground_ok={ok} webview_focus={webview_focus}"));
-    let _ = app.emit("panel-shown", ());
+    {
+        let _ = (app, win);
+        String::new()
+    }
 }
 
 /// 隐藏面板并还原焦点
 fn hide_panel_internal(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("main") else {
+    if return_from_child(app,"main") { return; }
+    hide_mode(app, false);
+}
+
+#[tauri::command]
+fn hide_orbit(app: AppHandle) {
+    let st = app.state::<AppState>();
+    {
+        let mut rt = st.orbit.lock().unwrap();
+        if !rt.visible && !rt.docked {
+            return;
+        }
+        rt.visible = false;
+        rt.docked = false;
+    }
+    detach_child(&app);
+    hide_mode(&app, true);
+    let _ = app.emit("orbit-hidden", ());
+}
+
+// Toolbar owns only the child launched from the current orbit session.
+fn detach_child(app: &AppHandle) {
+    let child = std::mem::take(&mut app.state::<AppState>().orbit.lock().unwrap().child);
+    if !child.is_empty() {
+        if let Some(w) = app.get_webview_window(&child) { let _ = w.hide(); }
+    }
+}
+
+fn return_from_child(app: &AppHandle, label: &str) -> bool {
+    if app.state::<AppState>().orbit.lock().unwrap().child != label { return false; }
+    orbit_dock(app.clone(), false, None);
+    true
+}
+
+fn attach_rail(app: &AppHandle, child: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        if app.state::<AppState>().orbit.lock().unwrap().child != child.label() { return; }
+        let Some(bar) = app.get_webview_window("orbit") else { return };
+        let (Ok(pos), Ok(size), Ok(handle)) = (child.outer_position(),child.outer_size(),bar.hwnd()) else {return};
+        let scale = child.scale_factor().unwrap_or(1.);
+        let (left, top, right, bottom) = win::work_area_for_cursor();
+        let width = (68. * scale) as i32;
+        let height = ((462. * scale) as i32).min(bottom-top);
+        let mut x = pos.x - width;
+        if x < left && pos.x + size.width as i32 + width <= right { x = pos.x + size.width as i32; }
+        let y = (pos.y + (size.height as i32-height)/2).clamp(top,bottom-height);
+        win::place_window(handle.0 as isize,x.max(left),y,width,height);
+    }
+}
+
+#[tauri::command]
+fn orbit_dock(app: AppHandle, docked: bool, child: Option<String>) -> String {
+    let next = if docked { child.unwrap_or_default() } else { String::new() };
+    if !matches!(next.as_str(), "" | "peek" | "note" | "main" | "projects") { return String::new(); }
+    if app.state::<AppState>().orbit.lock().unwrap().child != next { detach_child(&app); }
+    let st = app.state::<AppState>();
+    {
+        let mut rt = st.orbit.lock().unwrap();
+        if !rt.visible {
+            return String::new();
+        }
+        rt.docked = docked;
+        rt.child = next.clone();
+    }
+    let Some(win) = app.get_webview_window("orbit") else {
+        return String::new();
+    };
+    let msg = if docked && next != "projects" {
+        if let Some(w) = app.get_webview_window(&next) { attach_rail(&app, &w); }
+        String::new()
+    } else {
+        let result = place_orbit_window(&app, &win);
+        let _ = win.set_focus();
+        result
+    };
+    let _ = app.emit("orbit-layout", serde_json::json!({"docked": docked}));
+    msg
+}
+
+fn hide_mode(app: &AppHandle, wheel: bool) {
+    let Some(win) = app.get_webview_window(mode_label(wheel)) else {
         return;
     };
+    // 轮盘在用户操作别的窗口后收起时不要抢焦点；只有焦点还在轮盘上才还原给打开前的窗口
+    let focused = win.is_focused().unwrap_or(false);
     let _ = win.hide();
+    if wheel && !focused {
+        log_line("hide; skip restore_focus (focus elsewhere)");
+        return;
+    }
     let state = app.state::<AppState>();
     let target = state.target.lock().unwrap().clone();
     if let Some(t) = target {
@@ -138,17 +340,138 @@ fn hide_panel_internal(app: &AppHandle) {
     }
 }
 
-fn on_hotkey(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("main") else {
+fn on_hotkey(app: &AppHandle, wheel: bool) {
+    let Some(win) = app.get_webview_window(mode_label(wheel)) else {
         return;
     };
     let visible = win.is_visible().unwrap_or(false);
     let focused = win.is_focused().unwrap_or(false);
     if visible && focused {
-        hide_panel_internal(app);
+        if !wheel && return_from_child(app,"main") { return; }
+        hide_mode(app, wheel);
         return;
     }
-    show_panel(app);
+    show_mode(app, wheel);
+}
+
+// ============ 轮盘热键状态机 ============
+
+fn press_orbit(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let (session, showing, visible) = {
+        let mut rt = st.orbit.lock().unwrap();
+        if rt.key_down {
+            // 长按产生的重复按下：忽略
+            log_line("orbit hotkey repeat ignored");
+            return;
+        }
+        rt.key_down = true;
+        if rt.visible {
+            rt.visible = false;
+            rt.docked = false;
+            rt.swallow_release = true;
+            (rt.session, false, true)
+        } else {
+            rt.session += 1;
+            rt.visible = true;
+            rt.docked = false;
+            rt.swallow_release = false;
+            (rt.session, true, false)
+        }
+    };
+    log_line(&format!(
+        "orbit hotkey down session={session} -> {}",
+        if showing { "show" } else { "hide" }
+    ));
+    if showing {
+        show_mode(app, true);
+        let _ = app.emit("orbit-shown", serde_json::json!({"session": session}));
+        let _ = app.emit(
+            "orbit-key",
+            serde_json::json!({"state": "down", "session": session}),
+        );
+    } else if visible {
+        // 已展开时再次按下 Alt+Q：收起，后续松键不得再选中或重新打开
+        detach_child(app);
+        hide_mode(app, true);
+        let _ = app.emit("orbit-hidden", ());
+    }
+}
+
+fn release_orbit(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let (visible, session, swallow) = {
+        let mut rt = st.orbit.lock().unwrap();
+        rt.key_down = false;
+        if rt.swallow_release {
+            rt.swallow_release = false;
+            (false, rt.session, true)
+        } else {
+            (rt.visible, rt.session, false)
+        }
+    };
+    if swallow {
+        log_line("orbit key released after collapse; swallowed");
+        return;
+    }
+    if visible {
+        log_line("orbit hotkey released -> emit up");
+        let _ = app.emit(
+            "orbit-key",
+            serde_json::json!({"state": "up", "session": session}),
+        );
+    }
+}
+
+fn find_window(app: &AppHandle, label: &str) -> Result<tauri::WebviewWindow, String> {
+    app.get_webview_window(label).ok_or_else(|| format!("{label} window not found"))
+}
+
+/// 把随手记放在光标所在显示器的右侧，不挡住中间的工作窗口
+fn place_side_window(win: &tauri::WebviewWindow, logical_w: f64, logical_h: f64) {
+    #[cfg(windows)]
+    {
+        let scale = win.scale_factor().unwrap_or(1.0);
+        let hwnd = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+        let (wl, wt, wr, wb) = win::work_area_for_cursor();
+        let css_w = (wr - wl) as f64 / scale;
+        let css_h = (wb - wt) as f64 / scale;
+        let rail = win.app_handle().state::<AppState>().orbit.lock().unwrap().child == win.label();
+        let w = logical_w.min(css_w - if rail { 104.0 } else { 16.0 }).max(300.0);
+        let h = logical_h.min(css_h - 16.0).max(280.0);
+        let pw = (w * scale).round() as i32;
+        let ph = (h * scale).round() as i32;
+        let x = wl + (wr - wl - pw - (28.0 * scale) as i32).max(0);
+        let y = wt + ((wb - wt - ph) / 2).max(0);
+        win::place_window(hwnd, x, y, pw, ph);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (win, logical_w, logical_h);
+    }
+}
+
+fn place_center_window(win: &tauri::WebviewWindow, logical_w: f64, logical_h: f64) {
+    #[cfg(windows)]
+    {
+        let scale = win.scale_factor().unwrap_or(1.0);
+        let hwnd = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+        let (wl, wt, wr, wb) = win::work_area_for_cursor();
+        let css_w = (wr - wl) as f64 / scale;
+        let css_h = (wb - wt) as f64 / scale;
+        let rail = win.app_handle().state::<AppState>().orbit.lock().unwrap().child == win.label();
+        let w = logical_w.min(css_w - if rail { 144.0 } else { 16.0 }).max(320.0);
+        let h = logical_h.min(css_h - 16.0).max(280.0);
+        let pw = (w * scale).round() as i32;
+        let ph = (h * scale).round() as i32;
+        let x = wl + (wr - wl - pw) / 2;
+        let y = wt + (wb - wt - ph) / 2;
+        win::place_window(hwnd, x, y, pw, ph);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (win, logical_w, logical_h);
+    }
 }
 
 /// 隐藏面板 → 还焦点 → 写剪贴板 → 模拟 Ctrl+V（失败/管理员窗口自动降级只复制）
@@ -157,6 +480,7 @@ fn execute_prompt(app: AppHandle, id: String, text: String, mode: String) -> Str
     let state = app.state::<AppState>();
     let target = state.target.lock().unwrap().clone().unwrap_or_default();
     let win = app.get_webview_window("main");
+    if state.orbit.lock().unwrap().child == "main" { hide_orbit(app.clone()); }
 
     if let Some(w) = &win {
         let _ = w.hide();
@@ -223,18 +547,47 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
+                    let wheel = "Alt+Q".parse::<tauri_plugin_global_shortcut::Shortcut>()
+                        .is_ok_and(|key| key.id() == _shortcut.id());
                     if event.state() == ShortcutState::Pressed {
-                        on_hotkey(app);
+                        if wheel {
+                            press_orbit(app);
+                        } else {
+                            on_hotkey(app, false);
+                        }
+                    } else if wheel {
+                        release_orbit(app);
                     }
                 })
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            prefs::prefs_load, prefs::prefs_save,
+            notes::notes_list, notes::note_save, notes::note_delete, notes::note_asset_save, notes::note_asset_read,
+            todos::todos_load, todos::todo_add, todos::todo_update, todos::todo_remove,
+            records::records, records::reveal_record_source, records::read_source, records::save_record, records::remove_record,
+            inbox::inbox_watch, inbox::inbox_copy,
+            vault::unavailable_refs, vault::vault_scan, vault::vault_plan, vault::vault_apply,
+            orbit_state,
+            hide_orbit,
+            orbit_dock,
+            wheel_available,
             list_prompts,
             get_context,
             record_use,
             execute_prompt,
             hide_panel_cmd,
+            show_panel_cmd,
+            open_note,
+            note_window_pin,
+            note_window_expand,
+            open_peek,
+            peek_take,
+            note_take,
+            manager_nav,
+            nav_take,
+            hide_aux_window,
+            start_window_drag,
             js_log,
             save_prompt,
             delete_prompt,
@@ -249,6 +602,7 @@ pub fn run() {
             import_markdown
         ])
         .setup(|app| {
+            inbox::start(app.handle().clone());
             for n in store::ensure_shared() {
                 log_line(&format!("store: {n}"));
             }
@@ -260,6 +614,12 @@ pub fn run() {
                 store::shared_dir().to_string_lossy()
             ));
 
+            let alt_q_ok = app.global_shortcut().register("Alt+Q").is_ok();
+            WHEEL_AVAILABLE.store(alt_q_ok, std::sync::atomic::Ordering::Relaxed);
+            match alt_q_ok {
+                true => log_line("hotkey registered: Alt+Q"),
+                false => log_line("hotkey register FAILED: Alt+Q"),
+            }
             match app.global_shortcut().register("Ctrl+Alt+Space") {
                 Ok(_) => log_line("hotkey registered: Ctrl+Alt+Space"),
                 Err(e) => log_line(&format!("hotkey register FAILED: {e:?}")),
@@ -291,14 +651,15 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // 点关闭（Alt+F4）= 隐藏到托盘，不退出；失焦（点面板外空白处）= 直接隐藏
-            if let Some(win) = app.get_webview_window("main") {
+            // 点关闭（Alt+F4）= 隐藏到托盘，不退出；指令面板失焦（点面板外空白处）= 直接隐藏
+            // 轮盘不再因失焦隐藏：只有再按 Alt+Q 或点轮盘空白才收起
+            for win in ["main"].into_iter().filter_map(|label| app.get_webview_window(label)) {
                 let w = win.clone();
                 let handle = app.handle().clone();
                 win.on_window_event(move |event| match event {
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
-                        let _ = w.hide();
+                        if !return_from_child(&handle,"main") { let _ = w.hide(); }
                         log_line("window close intercepted -> hidden");
                     }
                     WindowEvent::Focused(false) => {
@@ -333,7 +694,7 @@ pub fn run() {
                             let fg = win::foreground_window();
                             #[cfg(not(windows))]
                             let fg = 0;
-                            if fg != own {
+                            if fg != own && st.orbit.lock().unwrap().child != "main" {
                                 let _ = w2.hide();
                                 log_line(&format!("blur -> hidden; fg={} own={}", fg, own));
                             }
@@ -343,15 +704,31 @@ pub fn run() {
                 });
             }
 
+            for label in ["note","peek","main"] {
+                if let Some(w) = app.get_webview_window(label) {
+                    let child = w.clone();
+                    w.on_window_event(move |event| {
+                        if matches!(event,WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+                            attach_rail(child.app_handle(), &child);
+                        }
+                    });
+                }
+            }
             // 管理中心窗口：关闭 = 隐藏（保留 webview，下次秒开）
-            if let Some(m) = app.get_webview_window("manager") {
-                let mw = m.clone();
-                m.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        let _ = mw.hide();
-                    }
-                });
+            for label in ["manager", "note", "peek"] {
+                if let Some(m) = app.get_webview_window(label) {
+                    let mw = m.clone();
+                    let tag = label.to_string();
+                    m.on_window_event(move |event| {
+                        if let WindowEvent::CloseRequested { api, .. } = event {
+                            api.prevent_close();
+                            if !return_from_child(mw.app_handle(), &tag) { let _ = mw.hide(); }
+                            if tag == "peek" {
+                                crate::log_line("peek hidden");
+                            }
+                        }
+                    });
+                }
             }
 
             // 热更新：每 700ms 比对 prompts / projects.json 签名，变化则通知前端重载
@@ -397,12 +774,21 @@ fn load_projects() -> Vec<store::Project> {
 
 #[tauri::command]
 fn save_projects(projects: Vec<store::Project>) -> Result<(), String> {
+    let active = store::active_project_id();
+    if store::load_projects().iter().any(|p| p.id == active) && !projects.iter().any(|p| p.id == active) {
+        return Err("请切换当前项目后再删除".into());
+    }
     store::save_projects(&projects)
 }
 
 #[tauri::command]
-fn set_active_project(id: String) {
+fn set_active_project(app: AppHandle, id: String) -> Result<(), String> {
+    if !store::load_projects().iter().any(|p| p.id == id) { return Err("请先保存项目档案".into()); }
     store::set_active_project(&id);
+    if store::active_project_id() != id { return Err("当前项目写入失败".into()); }
+    prefs::push_recent_project(&id);
+    let _ = app.emit("active-project-changed", &id);
+    Ok(())
 }
 
 /// 变量渲染所需的上下文（项目按当前平台取路径）
@@ -443,6 +829,7 @@ fn render_context(app: AppHandle) -> serde_json::Value {
 
 #[tauri::command]
 fn open_manager(app: AppHandle) -> Result<(), String> {
+    hide_orbit(app.clone());
     let w = app
         .get_webview_window("manager")
         .ok_or("manager window not found")?;
@@ -479,3 +866,119 @@ fn import_markdown(dir: String) -> Result<String, String> {
 fn hide_panel_cmd(app: AppHandle) {
     hide_panel_internal(&app);
 }
+
+// ============ 新窗口：随手记 / 资料浮窗 / 工作台导航 ============
+
+#[tauri::command]
+fn show_panel_cmd(app: AppHandle) {
+    show_mode(&app, false);
+}
+
+#[tauri::command]
+fn open_note(
+    app: AppHandle,
+    note_id: Option<String>,
+    tray: Option<bool>,
+    project: Option<String>,
+) -> Result<(), String> {
+    let win = find_window(&app, "note")?;
+    let payload = serde_json::json!({
+        "noteId": note_id,
+        "tray": tray.unwrap_or(false),
+        "project": project,
+    });
+    *app.state::<AppState>().note_req.lock().unwrap() = Some(payload.clone());
+    if !win.is_visible().unwrap_or(false) {
+        place_side_window(&win, 640.0, 580.0);
+    }
+    let _ = win.show();
+    #[cfg(windows)]
+    if let Ok(h) = win.hwnd() {
+        let _ = win::force_foreground(h.0 as isize);
+    }
+    let _ = win.set_focus();
+    attach_rail(&app,&win);
+    let _ = app.emit("note-open", payload);
+    Ok(())
+}
+
+#[tauri::command]
+fn note_take(app: AppHandle) -> Option<serde_json::Value> {
+    app.state::<AppState>().note_req.lock().unwrap().take()
+}
+
+#[tauri::command]
+fn note_window_pin(app: AppHandle, pinned: bool) -> Result<(), String> {
+    let win = find_window(&app, "note")?;
+    win.set_always_on_top(pinned).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn note_window_expand(app: AppHandle, expanded: bool) -> Result<(), String> {
+    let win = find_window(&app, "note")?;
+    if expanded {
+        place_center_window(&win, 1000.0, 720.0);
+    } else {
+        place_side_window(&win, 640.0, 580.0);
+    }
+    attach_rail(&app,&win);
+    let _ = app.emit("note-layout", serde_json::json!({"expanded": expanded}));
+    Ok(())
+}
+
+#[tauri::command]
+fn open_peek(app: AppHandle, mode: String) -> Result<(), String> {
+    let win = find_window(&app, "peek")?;
+    let payload = serde_json::json!({ "mode": mode });
+    *app.state::<AppState>().peek_req.lock().unwrap() = Some(payload.clone());
+    if !win.is_visible().unwrap_or(false) {
+        place_center_window(&win, 860.0, 620.0);
+    }
+    let _ = win.show();
+    #[cfg(windows)]
+    if let Ok(h) = win.hwnd() {
+        let _ = win::force_foreground(h.0 as isize);
+    }
+    let _ = win.set_focus();
+    attach_rail(&app,&win);
+    let _ = app.emit("peek-open", payload);
+    Ok(())
+}
+
+#[tauri::command]
+fn peek_take(app: AppHandle) -> Option<serde_json::Value> {
+    app.state::<AppState>().peek_req.lock().unwrap().take()
+}
+
+#[tauri::command]
+fn manager_nav(app: AppHandle, page: String, section: Option<String>) -> Result<(), String> {
+    hide_orbit(app.clone());
+    let win = find_window(&app, "manager")?;
+    let payload = serde_json::json!({ "page": page, "section": section });
+    *app.state::<AppState>().nav_req.lock().unwrap() = Some(payload.clone());
+    let _ = win.show();
+    #[cfg(windows)]
+    if let Ok(h) = win.hwnd() {
+        let _ = win::force_foreground(h.0 as isize);
+    }
+    let _ = win.set_focus();
+    let _ = app.emit("manager-nav", payload);
+    Ok(())
+}
+
+#[tauri::command]
+fn nav_take(app: AppHandle) -> Option<serde_json::Value> {
+    app.state::<AppState>().nav_req.lock().unwrap().take()
+}
+
+#[tauri::command]
+fn hide_aux_window(window: tauri::WebviewWindow) {
+    if !return_from_child(window.app_handle(),window.label()) { let _ = window.hide(); }
+}
+
+#[tauri::command]
+fn start_window_drag(window: tauri::WebviewWindow) {
+    let _ = window.start_dragging();
+}
+
+
