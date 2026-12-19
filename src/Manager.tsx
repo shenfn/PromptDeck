@@ -4,6 +4,7 @@ import Vault,{Notes} from "./Vault";
 import Inbox from "./Inbox";
 import Composer from "./Composer";
 import {projectTree} from "./projectTree";
+import {WHEEL_HOTKEY_LABEL} from "./hotkey";
 import Handoff from "./Handoff";
 import { useRef, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -538,7 +539,7 @@ export default function Manager() {
         {page === "prefs" && (
           <>
             <div className="side-title">轮盘与偏好</div>
-            <div className="mgr-side-note">改动立即生效并持久保存，重启后仍有效。Alt+Q 展开的轮盘会立即使用新布局。</div>
+            <div className="mgr-side-note">改动立即生效并持久保存，重启后仍有效。{WHEEL_HOTKEY_LABEL} 展开的轮盘会立即使用新布局。</div>
             <div className="mgr-side-note">固定项目优先出现在轮盘外圈，余位由最近切换过的项目补上。</div>
           </>
         )}

@@ -29,6 +29,42 @@ const PANEL_WIDTH: f64 = 680.0;
 const PANEL_HEIGHT: f64 = 520.0;
 const PANEL_TOP_RATIO: f64 = 0.16;
 
+/// 全局热键。tauri 的加速键写法里 Alt 在 macOS 上就是 Option 键，所以两个平台用同一串。
+const WHEEL_HOTKEY: &str = "Alt+Q";
+const PANEL_HOTKEY: &str = "Ctrl+Alt+Space";
+/// 给人看的写法：macOS 上叫 Option，不叫 Alt
+#[cfg(target_os = "macos")]
+const PANEL_HOTKEY_LABEL: &str = "Ctrl+Option+Space";
+#[cfg(not(target_os = "macos"))]
+const PANEL_HOTKEY_LABEL: &str = "Ctrl+Alt+Space";
+
+/// 粘贴用的修饰键：Windows 是 Ctrl，macOS 是 Command
+#[cfg(target_os = "macos")]
+const PASTE_MODIFIER: Key = Key::Meta;
+#[cfg(not(target_os = "macos"))]
+const PASTE_MODIFIER: Key = Key::Control;
+
+/// macOS 上模拟按键需要「辅助功能」授权，没授权时系统会静默丢弃按键
+#[cfg(target_os = "macos")]
+fn can_send_keys() -> bool {
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXIsProcessTrusted() -> u8;
+    }
+    unsafe { AXIsProcessTrusted() != 0 }
+}
+#[cfg(not(target_os = "macos"))]
+fn can_send_keys() -> bool { true }
+
+/// 把 App 从「整体隐藏」状态恢复：macOS 上 execute_prompt 靠隐藏 App 来还焦点，
+/// 之后不显式 show 回来，窗口是看不到的。
+fn unhide_app(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
 #[derive(Clone, Serialize, Default)]
 struct TargetInfo {
     hwnd: isize,
@@ -194,6 +230,7 @@ fn show_mode(app: &AppHandle, wheel: bool) {
                 let _ = win.set_position(tauri::LogicalPosition::new(x, y));
             }
         }
+        unhide_app(app);
         let _ = win.show();
         #[cfg(windows)]
         let ok = win::force_foreground(own);
@@ -496,7 +533,10 @@ fn execute_prompt(app: AppHandle, id: String, text: String, mode: String) -> Str
 
     #[cfg(windows)]
     let focus_ok = win::restore_focus(target.hwnd);
-    #[cfg(not(windows))]
+    // macOS：把整个 App 隐藏起来，系统就会把焦点还给刚才那个 App（不用记窗口句柄）
+    #[cfg(target_os = "macos")]
+    let focus_ok = app.hide().is_ok();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let focus_ok = false;
 
     std::thread::sleep(Duration::from_millis(70));
@@ -509,12 +549,14 @@ fn execute_prompt(app: AppHandle, id: String, text: String, mode: String) -> Str
     if mode == "paste" {
         if target.elevated {
             note = "target is elevated (UIPI): degraded to copy only".into();
+        } else if !can_send_keys() {
+            note = "辅助功能未授权，已降级为只复制（系统设置 > 隐私与安全性 > 辅助功能 里勾上 PromptDeck）".into();
         } else {
             match Enigo::new(&EnigoSettings::default()) {
                 Ok(mut enigo) => {
-                    let a = enigo.key(Key::Control, Press);
+                    let a = enigo.key(PASTE_MODIFIER, Press);
                     let b = enigo.key(Key::Unicode('v'), Click);
-                    let c = enigo.key(Key::Control, Release);
+                    let c = enigo.key(PASTE_MODIFIER, Release);
                     match (a, b, c) {
                         (Ok(_), Ok(_), Ok(_)) => pasted = true,
                         _ => note = "enigo key send failed".into(),
@@ -554,7 +596,7 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
-                    let wheel = "Alt+Q".parse::<tauri_plugin_global_shortcut::Shortcut>()
+                    let wheel = WHEEL_HOTKEY.parse::<tauri_plugin_global_shortcut::Shortcut>()
                         .is_ok_and(|key| key.id() == _shortcut.id());
                     if event.state() == ShortcutState::Pressed {
                         if wheel {
@@ -621,14 +663,14 @@ pub fn run() {
                 store::shared_dir().to_string_lossy()
             ));
 
-            let alt_q_ok = app.global_shortcut().register("Alt+Q").is_ok();
+            let alt_q_ok = app.global_shortcut().register(WHEEL_HOTKEY).is_ok();
             WHEEL_AVAILABLE.store(alt_q_ok, std::sync::atomic::Ordering::Relaxed);
             match alt_q_ok {
-                true => log_line("hotkey registered: Alt+Q"),
-                false => log_line("hotkey register FAILED: Alt+Q"),
+                true => log_line(&format!("hotkey registered: {WHEEL_HOTKEY}")),
+                false => log_line(&format!("hotkey register FAILED: {WHEEL_HOTKEY}")),
             }
-            match app.global_shortcut().register("Ctrl+Alt+Space") {
-                Ok(_) => log_line("hotkey registered: Ctrl+Alt+Space"),
+            match app.global_shortcut().register(PANEL_HOTKEY) {
+                Ok(_) => log_line(&format!("hotkey registered: {PANEL_HOTKEY}")),
                 Err(e) => log_line(&format!("hotkey register FAILED: {e:?}")),
             }
 
@@ -638,7 +680,7 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("PromptDeck · Ctrl+Alt+Space")
+                .tooltip(format!("PromptDeck · {PANEL_HOTKEY_LABEL}"))
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -844,6 +886,7 @@ fn open_manager(app: AppHandle) -> Result<(), String> {
     let w = app
         .get_webview_window("manager")
         .ok_or("manager window not found")?;
+    unhide_app(&app);
     w.show().map_err(|e| e.to_string())?;
     #[cfg(windows)]
     if let Ok(h) = w.hwnd() {
@@ -902,6 +945,7 @@ fn open_note(
     if !win.is_visible().unwrap_or(false) {
         place_side_window(&win, 640.0, 580.0);
     }
+    unhide_app(&app);
     let _ = win.show();
     #[cfg(windows)]
     if let Ok(h) = win.hwnd() {
@@ -943,6 +987,7 @@ fn open_peek(app: AppHandle, mode: String) -> Result<(), String> {
     if !win.is_visible().unwrap_or(false) {
         place_center_window(&win, 860.0, 620.0);
     }
+    unhide_app(&app);
     let _ = win.show();
     #[cfg(windows)]
     if let Ok(h) = win.hwnd() {
@@ -965,6 +1010,7 @@ fn manager_nav(app: AppHandle, page: String, section: Option<String>) -> Result<
     let win = find_window(&app, "manager")?;
     let payload = serde_json::json!({ "page": page, "section": section });
     *app.state::<AppState>().nav_req.lock().unwrap() = Some(payload.clone());
+    unhide_app(&app);
     let _ = win.show();
     #[cfg(windows)]
     if let Ok(h) = win.hwnd() {

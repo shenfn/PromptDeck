@@ -1,4 +1,5 @@
 import Inbox from "./Inbox";
+import { WHEEL_HOTKEY_LABEL } from "./hotkey";
 import Composer from "./Composer";
 import Wheel from "./Wheel";
 import Handoff, { loadDocs, type Doc } from "./Handoff";
@@ -668,7 +669,7 @@ export default function Panel() {
           接手项目
         </button>
         <button className="wheel-trigger" onClick={() => openWheel("panel")}>
-          ◉ 项目轮盘 · {available ? "Alt+Q" : "快捷键不可用"}
+          ◉ 项目轮盘 · {available ? WHEEL_HOTKEY_LABEL : "快捷键不可用"}
         </button>
         <button className="close-btn" title="关闭 (Esc)" onClick={() => invoke("hide_panel_cmd")}>
           ✕

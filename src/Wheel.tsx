@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import type { Project, Prefs, WheelFunction } from "./types";
+import { WHEEL_HOTKEY_LABEL } from "./hotkey";
 import { projectTree } from "./projectTree";
 import {
   directionsOf,
@@ -380,7 +381,7 @@ export default function Wheel({
     }
     if (phase === "pressing") return secondRef.current ? "选择外圈项目 · 全部项目可搜索" : "可继续选择";
     if (second) return "选择外圈项目 · 全部项目可搜索";
-    return mode === "orbit" ? "Alt+Q 或点空白收起 · 点击选择 · 长按可拖选" : "点击选择 · Esc 关闭";
+    return mode === "orbit" ? `${WHEEL_HOTKEY_LABEL} 或点空白收起 · 点击选择 · 长按可拖选` : "点击选择 · Esc 关闭";
   })();
 
   // ---------- 项目选择浮层（全部项目 + 分类搜索） ----------
@@ -580,7 +581,7 @@ export default function Wheel({
         {!picker && (
           <small>
             {mode === "orbit"
-              ? "再次按 Alt+Q 收起 · 输入时用 Alt+Q"
+              ? `再次按 ${WHEEL_HOTKEY_LABEL} 收起 · 输入时用 ${WHEEL_HOTKEY_LABEL}`
               : "点空白或 Esc 关闭"}
           </small>
         )}
