@@ -1,9 +1,14 @@
 use serde::Serialize;
-use std::{sync::Mutex, time::Duration};
-use tauri::{AppHandle, Emitter};
+use std::sync::Mutex;
+#[cfg(windows)]
+use std::time::Duration;
+use tauri::AppHandle;
+#[cfg(windows)]
+use tauri::Emitter;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{ImageEncoder, codecs::png::PngEncoder};
+#[cfg(windows)]
 use windows_sys::Win32::System::DataExchange::*;
 
 #[derive(Serialize, Clone)]
@@ -15,10 +20,14 @@ struct Item {
 
 static WATCH: Mutex<Option<u32>> = Mutex::new(None);
 
+#[cfg(windows)]
 fn sequence() -> u32 { unsafe { GetClipboardSequenceNumber() } }
+#[cfg(not(windows))]
+fn sequence() -> u32 { 0 }
 
 static SKIP: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+#[cfg(windows)]
 fn excluded(hwnd:isize)->bool {
     use windows_sys::Win32::System::Threading::*;
     if hwnd==0{return false}
@@ -95,6 +104,7 @@ pub fn inbox_copy(app:AppHandle,body:String,picture:bool)->Result<(),String>{
     Ok(())
 }
 
+#[cfg(windows)]
 pub fn start(app:AppHandle){
     std::thread::spawn(move || {
         let blocked=["ExcludeClipboardContentFromMonitorProcessing","CanIncludeInClipboardHistory",
@@ -124,6 +134,11 @@ pub fn start(app:AppHandle){
         }
     });
 }
+
+// ponytail: 上限是「Mac 上收件箱不自动记录」——macOS 还没有剪贴板变更监听，
+// 只能靠用户手动复制收件箱；升级路径是用 NSPasteboard.changeCount 轮询替换这个空实现。
+#[cfg(not(windows))]
+pub fn start(_app:AppHandle){}
 
 #[test]
 fn inbox_types_and_png(){

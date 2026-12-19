@@ -59,6 +59,7 @@ struct OrbitRuntime {
 }
 
 /// 记录“打开前的外部前台窗口”，只认别的进程，避免把 PromptDeck 自己的窗口当目标
+#[cfg(windows)]
 fn capture_target(app: &AppHandle, fg: isize) {
     if fg == 0 || win::window_pid(fg) == std::process::id() {
         return;
@@ -146,6 +147,7 @@ fn show_mode(app: &AppHandle, wheel: bool) {
     if let Some(win) = app.get_webview_window(mode_label(wheel)) {
         let state = app.state::<AppState>();
         *state.shown_at.lock().unwrap() = Some(Instant::now());
+        #[cfg(windows)]
         let own = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
         let scale = win.scale_factor().unwrap_or(1.0);
         #[cfg(windows)]
@@ -694,7 +696,10 @@ pub fn run() {
                             if still_recent || !w2.is_visible().unwrap_or(false) {
                                 return;
                             }
+                            #[cfg(windows)]
                             let own = w2.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+                            #[cfg(not(windows))]
+                            let own = 0;
                             #[cfg(windows)]
                             let fg = win::foreground_window();
                             #[cfg(not(windows))]
