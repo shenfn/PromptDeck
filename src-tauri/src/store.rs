@@ -94,7 +94,19 @@ struct StatEntry {
 }
 
 pub fn appdata_dir() -> PathBuf {
+    // Windows: %APPDATA%\PromptDeck；macOS: ~/Library/Application Support/PromptDeck
+    #[cfg(windows)]
     let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
+    #[cfg(target_os = "macos")]
+    let base = format!(
+        "{}/Library/Application Support",
+        std::env::var("HOME").unwrap_or_else(|_| ".".into())
+    );
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let base = format!(
+        "{}/.config",
+        std::env::var("HOME").unwrap_or_else(|_| ".".into())
+    );
     PathBuf::from(base).join("PromptDeck")
 }
 
@@ -159,7 +171,9 @@ pub fn shared_dir() -> PathBuf {
             }
         }
     }
-    let home = std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into());
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .unwrap_or_else(|_| ".".into());
     let dir = PathBuf::from(home)
         .join("Documents")
         .join("PromptDeck-Data");
@@ -826,6 +840,7 @@ mod tests {
         unsafe {
             std::env::set_var("PROMPTDECK_DATA", &data);
             std::env::set_var("APPDATA", &appdata);
+            std::env::set_var("HOME", &appdata);
         }
 
         // 1. seed + load
