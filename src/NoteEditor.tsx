@@ -4,13 +4,12 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
-  type ClipboardEvent,
   type DragEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
+import type { EditorView } from "@codemirror/view";
+import { createEditor, type CmEditor, type CmSel } from "./cmEditor";
 import type { Note, NoteAsset, Project } from "./types";
 import {
   assetUrl,
@@ -29,6 +28,7 @@ import {
   assetIdsIn,
   clampSel,
   ensureTaskMarkers,
+  indentSelection,
   insertAt,
   markdownImage,
   parseTaskLine,
@@ -72,7 +72,17 @@ const MAX_VIEWS = 50;
 type Sel = { start: number; end: number };
 type View = Sel & { scrollTop: number };
 type Snapshot = { body: string; start: number; end: number };
-type PendingSel = Sel & { focus?: boolean; scrollTop?: number };
+type PendingSel = Sel & { focus?: boolean; scrollTop?: number; center?: boolean };
+type CmHandlers = {
+  docChange: (v: string) => void;
+  selection: (s: CmSel) => void;
+  key: (e: KeyboardEvent, view: EditorView) => boolean;
+  paste: (e: ClipboardEvent) => boolean;
+  compositionStart: () => void;
+  compositionEnd: () => void;
+  focus: () => void;
+  blur: () => void;
+};
 
 function hhmm(ts: number): string {
   const d = new Date(ts);
@@ -233,11 +243,92 @@ function inlineNodes(text: string, keyBase: string): ReactNode[] {
   return out;
 }
 
-const LIST_RE = /^\s*(?:[-*+]|\d+\.)\s+/;
+const LIST_RE = /^(\s*)(?:[-*+]|\d+\.)\s+/;
 const ORDERED_RE = /^\s*\d+\.\s+/;
 const HEADING_RE = /^\s*(#{1,6})\s+(.*)$/;
 const QUOTE_RE = /^\s*>\s?/;
 const FENCE_RE = /^\s*```/;
+
+/**
+ * 解析一个列表块，支持嵌套（靠行首空格数判断层级）。
+ * 参考 Obsidian：子列表缩进，并用竖线引导；待办渲染成方框。
+ */
+function parseListBlock(
+  lines: string[],
+  from: number,
+  keyStart: number,
+): { node: ReactNode; next: number; key: number } {
+  let k = keyStart;
+  const baseIndent = (LIST_RE.exec(lines[from])?.[1] ?? "").length;
+
+  // 逐行收集属于本层的条目，遇到更深缩进就递归成子列表
+  type Entry = { text: string; task: ReturnType<typeof parseTaskLine>; ordered: boolean; children: string[] };
+  const entries: Entry[] = [];
+  let i = from;
+  while (i < lines.length) {
+    const line = lines[i];
+    const m = LIST_RE.exec(line);
+    if (!m) break;
+    const indent = m[1].length;
+    if (indent < baseIndent) break;
+    if (indent > baseIndent) {
+      // 更深缩进的行归到上一个条目的 children，交给递归处理
+      if (entries.length) entries[entries.length - 1].children.push(line);
+      i++;
+      continue;
+    }
+    // 同层：新条目
+    const body = line.slice(m[0].length);
+    const task = parseTaskLine(line);
+    entries.push({
+      text: task ? task.text : body,
+      task,
+      ordered: ORDERED_RE.test(line),
+      children: [],
+    });
+    i++;
+  }
+
+  const ordered = entries.length ? entries[0].ordered : false;
+  const items: ReactNode[] = entries.map((e) => {
+    const id = `k${k++}`;
+    const kids = e.children.length
+      ? (() => {
+          const sub = parseListBlock(e.children, 0, k);
+          k = sub.key;
+          return sub.node;
+        })()
+      : null;
+    if (e.task) {
+      return (
+        <li className="note-task" key={id}>
+          <span className="note-box" aria-hidden="true">{e.task.checked ? "✓" : ""}</span>
+          <span className={"note-task-text" + (e.task.checked ? " note-task-done" : "")}>
+            {inlineNodes(e.text, id)}
+            {kids}
+          </span>
+        </li>
+      );
+    }
+    return (
+      <li key={id}>
+        {inlineNodes(e.text, id)}
+        {kids}
+      </li>
+    );
+  });
+
+  const key = `k${k++}`;
+  return {
+    node: ordered ? (
+      <ol className="note-list" key={key}>{items}</ol>
+    ) : (
+      <ul className="note-list" key={key}>{items}</ul>
+    ),
+    next: i,
+    key: k,
+  };
+}
 
 function renderBlocks(src: string): ReactNode[] {
   const lines = src.split("\n");
@@ -277,36 +368,10 @@ function renderBlocks(src: string): ReactNode[] {
       continue;
     }
     if (LIST_RE.test(line)) {
-      const ordered = ORDERED_RE.test(line);
-      const items: ReactNode[] = [];
-      while (i < lines.length && LIST_RE.test(lines[i])) {
-        const id = `k${k++}`;
-        const task = parseTaskLine(lines[i]);
-        if (task) {
-          items.push(
-            <li className="note-task" key={id}>
-              <span className="note-box">{task.checked ? "☑" : "☐"}</span>
-              <span className={task.checked ? "note-task-done" : undefined}>{inlineNodes(task.text, id)}</span>
-            </li>,
-          );
-        } else {
-          const m = /^\s*(?:[-*+]|\d+\.)\s+(.*)$/.exec(lines[i]);
-          items.push(<li key={id}>{inlineNodes(m ? m[1] : lines[i].trim(), id)}</li>);
-        }
-        i++;
-      }
-      const key = `k${k++}`;
-      out.push(
-        ordered ? (
-          <ol className="note-list" key={key}>
-            {items}
-          </ol>
-        ) : (
-          <ul className="note-list" key={key}>
-            {items}
-          </ul>
-        ),
-      );
+      const parsed = parseListBlock(lines, i, k);
+      out.push(parsed.node);
+      i = parsed.next;
+      k = parsed.key;
       continue;
     }
     if (QUOTE_RE.test(line)) {
@@ -352,7 +417,9 @@ export default function NoteEditor(props: NoteEditorProps) {
   const draftRef = useRef<Note | null>(null);
   const selRef = useRef<Sel>({ start: 0, end: 0 });
   const pendingSelRef = useRef<PendingSel | null>(null);
-  const taRef = useRef<HTMLTextAreaElement | null>(null);
+  const cmRef = useRef<CmEditor | null>(null);
+  const cmHostRef = useRef<HTMLDivElement | null>(null);
+  const cmHandlersRef = useRef<CmHandlers | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const savePromiseRef = useRef<Promise<void> | null>(null);
@@ -383,9 +450,10 @@ export default function NoteEditor(props: NoteEditorProps) {
   }
 
   function syncSel() {
-    const ta = taRef.current;
-    if (!ta) return;
-    selRef.current = { start: ta.selectionStart, end: ta.selectionEnd };
+    const cm = cmRef.current;
+    if (!cm) return;
+    const s = cm.getSelection();
+    selRef.current = { start: s.start, end: s.end };
   }
 
   function rememberView(noteId?: string) {
@@ -394,24 +462,39 @@ export default function NoteEditor(props: NoteEditorProps) {
     writeView(id, {
       start: selRef.current.start,
       end: selRef.current.end,
-      scrollTop: taRef.current?.scrollTop ?? 0,
+      scrollTop: cmRef.current?.scrollTop() ?? 0,
     });
   }
 
   function applyPendingSel() {
     const ps = pendingSelRef.current;
-    const ta = taRef.current;
-    if (!ps || !ta) return;
+    const cm = cmRef.current;
+    if (!ps || !cm) return;
     pendingSelRef.current = null;
-    if (ps.focus) ta.focus({ preventScroll: true });
-    const [s, e] = clampSel(ta.value, ps.start, ps.end);
-    try {
-      ta.setSelectionRange(s, e);
-    } catch {
-      /* 个别环境不支持时忽略 */
-    }
+    if (ps.focus) cm.focus();
+    const [s, e] = clampSel(cm.getDoc(), ps.start, ps.end);
     selRef.current = { start: s, end: e };
-    if (ps.scrollTop != null) ta.scrollTop = ps.scrollTop;
+    cm.setSelection(s, e);
+    if (ps.scrollTop != null) cm.setScrollTop(ps.scrollTop);
+    if (ps.center) cm.scrollToCenter(s);
+  }
+
+  /** 把 React 里的正文 / 选区 / 可编辑状态同步进 CodeMirror（只在外部改动时调） */
+  function syncEditor() {
+    const cm = cmRef.current;
+    if (!cm) return;
+    const want = draftRef.current?.body ?? "";
+    if (cm.getDoc() !== want) {
+      const prev = selRef.current;
+      cm.setDoc(want);
+      if (!pendingSelRef.current) {
+        const [s, e] = clampSel(want, prev.start, prev.end);
+        selRef.current = { start: s, end: e };
+        cm.setSelection(s, e);
+      }
+    }
+    applyPendingSel();
+    cm.setEditable(!!draftRef.current);
   }
 
   // ---------- 保存 ----------
@@ -833,6 +916,16 @@ export default function NoteEditor(props: NoteEditorProps) {
     editBody(st.body, { start: st.start, end: st.end }, { focus: true });
   }
 
+  /** 用任意前后记号包住选区（斜体、行内代码等） */
+  function toolbarWrap(before: string, after: string) {
+    const cur = draftRef.current;
+    if (!cur) return;
+    pushUndo();
+    const state: EditState = { body: cur.body, start: selRef.current.start, end: selRef.current.end };
+    const st = wrapSelection(state, before, after);
+    editBody(st.body, { start: st.start, end: st.end }, { focus: true });
+  }
+
   function togglePreview() {
     if (!preview) syncSel();
     setPreview((v) => !v);
@@ -942,22 +1035,16 @@ export default function NoteEditor(props: NoteEditorProps) {
     const cur = draftRef.current;
     if (!cur || cur.id !== rv.noteId) return false;
     const pos = lineStart(cur.body, rv.line);
-    const ta = taRef.current;
-    const lh = ta ? parseFloat(getComputedStyle(ta).lineHeight || "") : NaN;
-    const lineH = Number.isFinite(lh) && lh > 0 ? lh : 30;
-    const viewH = ta?.clientHeight ?? 380;
-    const scrollTop = Math.max(0, rv.line * lineH - Math.max(lineH, viewH - lineH) / 2);
     selRef.current = { start: pos, end: pos };
-    pendingSelRef.current = { start: pos, end: pos, focus: true, scrollTop };
+    pendingSelRef.current = { start: pos, end: pos, focus: true, center: true };
     return true;
   }
 
   // ---------- 输入 / 粘贴 / 拖放 ----------
 
-  function handleInput(e: ChangeEvent<HTMLTextAreaElement>) {
+  function handleDocChange(value: string) {
     const cur = draftRef.current;
     if (!cur) return;
-    const value = e.target.value;
     if (value === cur.body) return;
     if (!composingRef.current) pushTyping(cur.body);
     dirtyRef.current = true;
@@ -966,20 +1053,87 @@ export default function NoteEditor(props: NoteEditorProps) {
     scheduleSave();
   }
 
-  function handleKeyDown(e: ReactKeyboardEvent<HTMLTextAreaElement>) {
-    if (e.nativeEvent.isComposing) return;
-    if (!(e.ctrlKey || e.metaKey)) return;
+  /**
+   * 返回 true 表示这个按键已处理（CodeMirror 会 preventDefault，不再走浏览器默认行为）。
+   * 没处理的键（方向键、普通回车、删除…）直接返回 false，交给浏览器原生行为。
+   */
+  function handleCmKey(e: KeyboardEvent, view: EditorView): boolean {
+    if (e.isComposing || view.composing) return false;
+
+    // Tab / Shift+Tab：缩进与反缩进（不切焦点）
+    if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const cur = draftRef.current;
+      if (!cur) return false;
+      const sel = view.state.selection.main;
+      pushUndo();
+      const st = indentSelection({ body: cur.body, start: sel.from, end: sel.to }, e.shiftKey);
+      if (st.body !== cur.body) editBody(st.body, { start: st.start, end: st.end }, { focus: true });
+      return true;
+    }
+
+    // 回车：在列表 / 待办 / 引用里自动续写标记（空条目时退出列表）
+    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const cur = draftRef.current;
+      if (!cur) return false;
+      const sel = view.state.selection.main;
+      const s = sel.from;
+      // 有选区时按普通回车处理，不插手
+      if (sel.from !== sel.to) return false;
+      const lineStart = cur.body.lastIndexOf("\n", s - 1) + 1;
+      const line = cur.body.slice(lineStart, s);
+      // 允许空内容（如刚输入 "- [ ] " 就回车），且兼容自动补的 <!--td:...--> 标记
+      const m = /^(\s*)(- \[[ xX]\] |- |\* |\+ |\d+\. |> ?)([\s\S]*)$/.exec(line);
+      if (!m) return false;
+      const [, pad, marker, rawRest] = m;
+      // 去掉自动补的任务 ID 注释后再判断是否为空条目
+      const rest = rawRest.replace(/\s*<!--\s*td:[A-Za-z0-9]+\s*-->\s*$/, "").trim();
+      pushUndo();
+      // 空条目：回车退出列表，把整行清空（含行尾自动补的 <!--td:--> 标记，
+      // 否则只删到光标位置会留下一个孤儿标记）
+      if (!rest) {
+        let lineEnd = cur.body.indexOf("\n", s);
+        if (lineEnd < 0) lineEnd = cur.body.length;
+        const body = cur.body.slice(0, lineStart) + cur.body.slice(lineEnd);
+        editBody(body, { start: lineStart, end: lineStart }, { focus: true });
+        return true;
+      }
+      const nextMarker = /^- \[[ xX]\] $/.test(marker)
+        ? "- [ ] "
+        : /^\d+\. $/.test(marker)
+          ? `${parseInt(marker, 10) + 1}. `
+          : marker;
+      const insert = "\n" + pad + nextMarker;
+      const body = cur.body.slice(0, s) + insert + cur.body.slice(s);
+      const caret = s + insert.length;
+      editBody(body, { start: caret, end: caret }, { focus: true });
+      return true;
+    }
+
+    if (!(e.ctrlKey || e.metaKey)) return false;
     const key = e.key.toLowerCase();
     if (key === "z") {
-      e.preventDefault();
       if (e.shiftKey) doRedo();
       else doUndo();
-      return;
+      return true;
     }
     if (key === "y") {
-      e.preventDefault();
       doRedo();
+      return true;
     }
+    // Ctrl+B 粗体 / Ctrl+I 斜体 / Ctrl+E 行内代码
+    if (key === "b") {
+      toolbarBold();
+      return true;
+    }
+    if (key === "i") {
+      toolbarWrap("*", "*");
+      return true;
+    }
+    if (key === "e") {
+      toolbarWrap("`", "`");
+      return true;
+    }
+    return false;
   }
 
   function handleCompositionStart() {
@@ -1006,9 +1160,9 @@ export default function NoteEditor(props: NoteEditorProps) {
     syncSel();
   }
 
-  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+  function handleCmPaste(e: ClipboardEvent): boolean {
     const data = e.clipboardData;
-    if (!data) return;
+    if (!data) return false;
     let imageFile: File | null = null;
     for (const item of Array.from(data.items ?? [])) {
       if (item.kind === "file" && item.type.startsWith("image/")) {
@@ -1030,13 +1184,15 @@ export default function NoteEditor(props: NoteEditorProps) {
     if (imageFile) {
       e.preventDefault();
       void handleImageFile(imageFile);
-      return;
+      return true;
     }
     const text = data.getData("text/plain");
     if (text) {
       e.preventDefault();
       insertText(text);
+      return true;
     }
+    return false;
   }
 
   function handleDrop(e: DragEvent<HTMLDivElement>) {
@@ -1084,8 +1240,34 @@ export default function NoteEditor(props: NoteEditorProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.reveal?.key]);
 
+  // CodeMirror 实例的生命周期：切到预览时销毁，切回编辑时重建
   useLayoutEffect(() => {
-    applyPendingSel();
+    const host = cmHostRef.current;
+    if (preview || !host) return;
+    const cm = createEditor(host, {
+      doc: draftRef.current?.body ?? "",
+      placeholder: "想到什么，先写下来…",
+      editable: !!draftRef.current,
+      onChange: (v) => cmHandlersRef.current?.docChange(v),
+      onSelection: (s) => cmHandlersRef.current?.selection(s),
+      onKey: (e, v) => cmHandlersRef.current?.key(e, v) ?? false,
+      onPaste: (e) => cmHandlersRef.current?.paste(e) ?? false,
+      onCompositionStart: () => cmHandlersRef.current?.compositionStart(),
+      onCompositionEnd: () => cmHandlersRef.current?.compositionEnd(),
+      onFocus: () => cmHandlersRef.current?.focus(),
+      onBlur: () => cmHandlersRef.current?.blur(),
+    });
+    cmRef.current = cm;
+    return () => {
+      cmRef.current = null;
+      cm.destroy();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview]);
+
+  // 正文 / 选区变了：外部改动写进 CodeMirror（用户敲键盘的不走这里，由 updateListener 反向同步）
+  useLayoutEffect(() => {
+    syncEditor();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.body, draft?.id, preview, viewTick]);
 
@@ -1144,6 +1326,23 @@ export default function NoteEditor(props: NoteEditorProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+
+  cmHandlersRef.current = {
+    docChange: handleDocChange,
+    selection: (s) => {
+      selRef.current = { start: s.start, end: s.end };
+    },
+    key: handleCmKey,
+    paste: handleCmPaste,
+    compositionStart: handleCompositionStart,
+    compositionEnd: handleCompositionEnd,
+    focus: syncSel,
+    blur: () => {
+      syncSel();
+      rememberView();
+      void flush();
+    },
+  };
 
   // ---------- 渲染 ----------
 
@@ -1219,8 +1418,20 @@ export default function NoteEditor(props: NoteEditorProps) {
             >
               待办
             </button>
-            <button className="ui-btn" type="button" title="粗体" onMouseDown={keepFocus} onClick={toolbarBold}>
+            <button className="ui-btn" type="button" title="粗体 (Ctrl+B)" onMouseDown={keepFocus} onClick={toolbarBold}>
               粗体
+            </button>
+            <button className="ui-btn" type="button" title="斜体 (Ctrl+I)" onMouseDown={keepFocus} onClick={() => toolbarWrap("*", "*")}>
+              斜体
+            </button>
+            <button className="ui-btn" type="button" title="行内代码 (Ctrl+E)" onMouseDown={keepFocus} onClick={() => toolbarWrap("`", "`")}>
+              代码
+            </button>
+            <button className="ui-btn" type="button" title="引用" onMouseDown={keepFocus} onClick={() => toolbarPrefix("> ")}>
+              引用
+            </button>
+            <button className="ui-btn" type="button" title="分割线" onMouseDown={keepFocus} onClick={() => toolbarWrap("\n---\n", "")}>
+              分割线
             </button>
             <button
               className="ui-btn"
@@ -1285,28 +1496,7 @@ export default function NoteEditor(props: NoteEditorProps) {
             {body.trim() ? renderBlocks(stripTaskMarkers(body)) : <div className="note-preview-empty">还没有内容</div>}
           </div>
         ) : (
-          <textarea
-            ref={taRef}
-            className="note-text"
-            value={body}
-            spellCheck={false}
-            placeholder="想到什么，先写下来…"
-            disabled={!draft}
-            onChange={handleInput}
-            onKeyDown={handleKeyDown}
-            onSelect={syncSel}
-            onClick={syncSel}
-            onKeyUp={syncSel}
-            onFocus={syncSel}
-            onBlur={() => {
-              syncSel();
-              rememberView();
-              void flush();
-            }}
-            onPaste={handlePaste}
-            onCompositionStart={handleCompositionStart}
-            onCompositionEnd={handleCompositionEnd}
-          />
+          <div ref={cmHostRef} className={`note-text-cm${draft ? "" : " is-disabled"}`} />
         )}
       </div>
 

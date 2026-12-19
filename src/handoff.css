@@ -1,8 +1,8 @@
 dialog.handoff {
-  width: min(1120px, 96vw);
-  height: min(780px, 95vh);
-  max-width: 96vw;
-  max-height: 95vh;
+  width: min(1120px, calc(100vw - 24px));
+  height: min(780px, calc(100vh - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
 }
 
 .handoff .dlg-body {
@@ -235,33 +235,41 @@ dialog.handoff {
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   flex: none;
+  min-width: 0;
 }
 
 .hd-form-row .ui-field {
-  min-width: 180px;
+  min-width: 120px;
 }
 
 .hd-form-row .ui-field > :is(input, select) {
   width: 100%;
+  min-width: 0;
 }
 
+/* 正文区可收缩：小窗口（如 680x520 的快捷指令面板）里靠输入框自身滚动，不把底部按钮挤出去 */
 .hd-body-field {
-  flex: 1;
-  min-height: 150px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .hd-body-field textarea {
   flex: 1;
-  min-height: 140px;
+  min-height: 72px;
   background: #fbfaf6;
 }
 
+/* 按钮行吸附在底部：内容再长也始终可见 */
 .hd-share-row {
+  position: sticky;
+  bottom: 0;
   align-items: center;
   padding-top: 10px;
   border-top: 1px solid var(--pd-line-2);
+  background: var(--pd-surface);
+  z-index: 1;
 }
 
 .hd-form-hint {
@@ -292,16 +300,26 @@ dialog.handoff {
 
 @media (max-width: 760px) {
   dialog.handoff {
-    width: 96vw;
-    height: 95vh;
-    max-width: 96vw;
-    max-height: 95vh;
+    width: calc(100vw - 16px);
+    height: calc(100vh - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
     border-radius: 12px;
   }
   .handoff .dlg-head,
   .handoff .dlg-body {
     padding-left: 14px;
     padding-right: 14px;
+  }
+  /* 窄屏：每行改为上下排列，不再固定不换行 */
+  .hd-form-row {
+    flex-wrap: wrap;
+  }
+  .hd-form-row .ui-field {
+    flex: 1 1 100%;
+  }
+  .hd-body-field textarea {
+    min-height: 96px;
   }
   .hd-grid {
     grid-template-columns: 1fr;

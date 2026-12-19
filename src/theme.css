@@ -389,6 +389,67 @@ dialog.inbox::backdrop {
   padding: 2px 0 2px 12px;
   color: var(--pd-text-2);
 }
+
+/* ---------- Obsidian 风格：嵌套列表缩进竖线 ---------- */
+.md-view .md-list .md-list {
+  position: relative;
+  padding-left: 20px;
+}
+
+.md-view .md-list .md-list::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--pd-line);
+}
+
+/* ---------- Obsidian 风格：待办勾选框 ---------- */
+.md-view .md-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  list-style: none;
+  margin: 3px 0;
+}
+
+.md-view .md-box {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 4px;
+  border: 1.5px solid #b8bcc2;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  color: #fff;
+  background: transparent;
+}
+
+.md-view .md-task.is-done .md-box {
+  background: var(--pd-primary);
+  border-color: var(--pd-primary);
+}
+
+.md-view .md-task.is-done .md-task-text {
+  color: var(--pd-text-3);
+  text-decoration: line-through;
+}
+
+.md-view .md-task-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 待办里的子列表不要顶着文字，保持竖线对齐 */
+.md-view .md-task-text > .md-list {
+  margin: 2px 0 2px -2px;
+}
 .md-view table {
   border-collapse: collapse;
   width: 100%;

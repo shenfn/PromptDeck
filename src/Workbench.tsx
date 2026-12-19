@@ -71,6 +71,23 @@ export default function Workbench(props: WorkbenchProps) {
   const activeIndex = rows.findIndex((r) => r.project.id === activeProject);
   const heroIndex = Math.max(0, activeIndex);
 
+  // 工作台浏览范围：默认跟随当前项目；选「全部项目」时看全部
+  const [scopeAll, setScopeAll] = useState(false);
+  const scopeProject = scopeAll ? "" : activeProject ?? "";
+  const scopeChildren = useMemo(
+    () => new Set(rows.filter((r) => r.ancestors.includes(scopeProject)).map((r) => r.project.id)),
+    [rows, scopeProject],
+  );
+  const inScope = useCallback(
+    (project: string | undefined) => {
+      if (scopeAll) return true;
+      if (!scopeProject) return !project;
+      const id = project ?? "";
+      return id === scopeProject || scopeChildren.has(id);
+    },
+    [scopeAll, scopeProject, scopeChildren],
+  );
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [notes, setNotes] = useState<Note[]>([]);
@@ -239,8 +256,9 @@ export default function Workbench(props: WorkbenchProps) {
 
   // ---------- 派生视图数据 ----------
 
-  const primary = notes[0];
-  const others = notes.slice(1, 6);
+  const scopedNotes = useMemo(() => notes.filter((n) => inScope(n.project || n.originProject)), [notes, inScope]);
+  const primary = scopedNotes[0];
+  const others = scopedNotes.slice(1, 6);
   const primaryText = primary
     ? notePreview(primary) || (primary.assets.length ? "图片记录" : "空白草稿 · 点击续写")
     : "";
@@ -253,8 +271,8 @@ export default function Workbench(props: WorkbenchProps) {
   }, [rows, activeProject]);
 
   const handoffs = useMemo(
-    () => docs.filter((d) => (d.kind ?? "交接") === "交接").sort((a, b) => b.time - a.time),
-    [docs],
+    () => docs.filter((d) => (d.kind ?? "交接") === "交接" && inScope(d.project)).sort((a, b) => b.time - a.time),
+    [docs, inScope],
   );
 
   const docProject = (doc: Doc) =>
@@ -274,15 +292,21 @@ export default function Workbench(props: WorkbenchProps) {
               ＋ 写一条
             </button>
             <label className="wb-project-pick">
-              <span>当前项目</span>
+              <span>浏览范围</span>
               <select
-                value={activeProject ?? ""}
-                aria-label="切换当前项目"
+                value={scopeAll ? "*" : activeProject ?? ""}
+                aria-label="切换浏览范围"
                 onChange={(e) => {
                   const id = e.target.value;
+                  if (id === "*") {
+                    setScopeAll(true);
+                    return;
+                  }
+                  setScopeAll(false);
                   if (id && id !== activeProject) void activateProject(id);
                 }}
               >
+                <option value="*">全部项目</option>
                 {!activeProject && <option value="">未选择项目</option>}
                 {activeProject && !rows.some((r) => r.project.id === activeProject) && (
                   <option value={activeProject}>{activeProject}（不在项目列表）</option>
@@ -294,7 +318,7 @@ export default function Workbench(props: WorkbenchProps) {
                 ))}
               </select>
             </label>
-            <button type="button" onClick={() => onOpenNoteWindow(activeNote?.id ?? notes[0]?.id)}>
+            <button type="button" onClick={() => onOpenNoteWindow(activeNote?.id ?? scopedNotes[0]?.id)}>
               打开随手记浮窗 ↗
             </button>
           </div>
@@ -375,7 +399,7 @@ export default function Workbench(props: WorkbenchProps) {
           </section>
 
           <TodoPanel
-            notes={notes}
+            notes={scopedNotes}
             todos={todos}
             rows={rows}
             focusKey={focusSection?.name === "todo" ? focusSection.key : undefined}

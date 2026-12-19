@@ -196,7 +196,8 @@
 .wb-editor {
   display: flex;
   flex-direction: column;
-  height: min(60vh, 520px);
+  /* 固定高度：之前用 min(60vh, 520px) 跟着窗口高度变，拖动窗口时页面会一会儿大一会儿小 */
+  height: 480px;
   min-height: 320px;
   background: var(--pd-surface);
   border: 1px solid var(--pd-line);

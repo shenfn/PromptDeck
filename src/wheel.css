@@ -5,6 +5,34 @@
   height: 100vh;
   background: transparent;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 拖动条：无边框窗口的标题栏替代品，靠上边缘一条，不挡轮盘操作 */
+.orbit-dragbar {
+  flex: none;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+
+.orbit-dragbar:active {
+  cursor: grabbing;
+}
+
+.orbit-dragbar span {
+  width: 46px;
+  height: 3px;
+  border-radius: 2px;
+  background: #ffffff2e;
+  transition: background .14s;
+}
+
+.orbit-dragbar:hover span {
+  background: #ffffff5c;
 }
 
 .panel.spinning {

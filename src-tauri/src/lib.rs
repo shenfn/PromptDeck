@@ -26,6 +26,7 @@ mod store;
 mod win;
 
 const PANEL_WIDTH: f64 = 680.0;
+const PANEL_HEIGHT: f64 = 520.0;
 const PANEL_TOP_RATIO: f64 = 0.16;
 
 #[derive(Clone, Serialize, Default)]
@@ -146,6 +147,7 @@ fn show_mode(app: &AppHandle, wheel: bool) {
         let state = app.state::<AppState>();
         *state.shown_at.lock().unwrap() = Some(Instant::now());
         let own = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+        let scale = win.scale_factor().unwrap_or(1.0);
         #[cfg(windows)]
         {
             let fg = win::foreground_window();
@@ -175,11 +177,11 @@ fn show_mode(app: &AppHandle, wheel: bool) {
                     rt.docked = false;
                 }
             }
-            // 屏幕上方居中（参考 Win+V 位置）
+            // 屏幕上方居中，并强制恢复固定尺寸（防止被误当成 rail 子窗口后一直变大）
             #[cfg(windows)]
             log_line(&format!(
                 "pos: {}",
-                win::position_top_center(own, PANEL_TOP_RATIO)
+                win::position_top_center(own, PANEL_TOP_RATIO, PANEL_WIDTH, PANEL_HEIGHT, scale)
             ));
             #[cfg(not(windows))]
             if let Ok(Some(m)) = win.primary_monitor() {
@@ -275,6 +277,9 @@ fn return_from_child(app: &AppHandle, label: &str) -> bool {
 fn attach_rail(app: &AppHandle, child: &tauri::WebviewWindow) {
     #[cfg(windows)]
     {
+        // 面板（main）是固定的 680x520 弹窗，不是 rail 侧栏的附属窗口，不能被当成子窗口调尺寸。
+        // 之前缺这个判断，轮盘点「快捷指令」后 main 被当成子窗口，尺寸被改成 68x462（再叠加缩放）导致面板变大。
+        if child.label() == "main" { return; }
         if app.state::<AppState>().orbit.lock().unwrap().child != child.label() { return; }
         let Some(bar) = app.get_webview_window("orbit") else { return };
         let (Ok(pos), Ok(size), Ok(handle)) = (child.outer_position(),child.outer_size(),bar.hwnd()) else {return};
@@ -306,7 +311,7 @@ fn orbit_dock(app: AppHandle, docked: bool, child: Option<String>) -> String {
     let Some(win) = app.get_webview_window("orbit") else {
         return String::new();
     };
-    let msg = if docked && next != "projects" {
+    let msg = if docked && next != "projects" && next != "main" {
         if let Some(w) = app.get_webview_window(&next) { attach_rail(&app, &w); }
         String::new()
     } else {
@@ -704,7 +709,8 @@ pub fn run() {
                 });
             }
 
-            for label in ["note","peek","main"] {
+            // 只有 note / peek 会作为 rail 子窗口跟随轮盘移动；main 面板尺寸固定，不能跟着调
+            for label in ["note","peek"] {
                 if let Some(w) = app.get_webview_window(label) {
                     let child = w.clone();
                     w.on_window_event(move |event| {
@@ -916,12 +922,10 @@ fn note_window_pin(app: AppHandle, pinned: bool) -> Result<(), String> {
 #[tauri::command]
 fn note_window_expand(app: AppHandle, expanded: bool) -> Result<(), String> {
     let win = find_window(&app, "note")?;
-    if expanded {
-        place_center_window(&win, 1000.0, 720.0);
-    } else {
-        place_side_window(&win, 640.0, 580.0);
-    }
-    attach_rail(&app,&win);
+    // 展开/缩小不再搬位置、不再换尺寸：以前从 640x580 侧边窗跳到屏幕中间 1000x720，
+    // 关闭中转站又跳回去，视觉上就是一晃。现在只切换中转站侧栏的显隐，窗口原地不动。
+    let _ = &win;
+    attach_rail(&app, &win);
     let _ = app.emit("note-layout", serde_json::json!({"expanded": expanded}));
     Ok(())
 }

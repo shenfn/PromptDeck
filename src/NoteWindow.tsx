@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import NoteEditor, { type EditorRequest } from "./NoteEditor";
@@ -6,6 +6,7 @@ import Tray from "./Tray";
 import { onNoteCommand, sendInsert } from "./noteBus";
 import { listNotes, onNotesChanged } from "./noteStore";
 import { summaryOf } from "./noteText";
+import { projectTree } from "./projectTree";
 import type { Note, Project } from "./types";
 import "./note.css";
 
@@ -40,6 +41,20 @@ export default function NoteWindow() {
   const [pinned, setPinned] = useState<boolean>(() => localStorage.getItem(PIN_KEY) !== "0");
   const [pop, setPop] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
+  // 草稿列表的项目范围：默认只看当前项目，选「全部项目」看全部
+  const [scope, setScope] = useState<string | null>(null);
+  const [activeProject, setActiveProject] = useState("");
+
+  const projectOptions = useMemo(() => projectTree(projects), [projects]);
+  const scopeId = scope ?? activeProject;
+  const visibleNotes = useMemo(() => {
+    if (scopeId === "*") return notes;
+    if (!scopeId) return notes.filter((n) => !n.project);
+    const children = new Set(
+      projectOptions.filter((r) => r.ancestors.includes(scopeId)).map((r) => r.project.id),
+    );
+    return notes.filter((n) => n.project === scopeId || children.has(n.project));
+  }, [notes, scopeId, projectOptions]);
 
   const keyRef = useRef(0);
   const activeProjectRef = useRef("");
@@ -61,6 +76,7 @@ export default function NoteWindow() {
       .then((st) => {
         setProjects(st.projects ?? []);
         activeProjectRef.current = st.active ?? "";
+        setActiveProject(st.active ?? "");
       })
       .catch(() => {
         /* 项目列表读不到时仍可编辑记录 */
@@ -270,8 +286,7 @@ export default function NoteWindow() {
   }, [pop]);
 
   return (
-    <div className="note-shell" data-status={status}>
-      <div className="note-head" onPointerDown={onHeadPointerDown}>
+    <div className="note-shell" data-status={status}>      <div className="note-head" onPointerDown={onHeadPointerDown}>
         <span className="note-head-title">随手记</span>
         <div className="note-head-actions">
           <button className="ui-btn sm" type="button" onClick={newBlank}>
@@ -303,11 +318,29 @@ export default function NoteWindow() {
 
       {pop && (
         <div className="note-pop" role="dialog" aria-label="草稿列表">
-          {notes.length === 0 ? (
-            <div className="note-pop-empty">还没有记录，写点什么就会出现在这里</div>
+          <div className="note-pop-scope">
+            <select
+              className="ui-select"
+              aria-label="草稿列表项目范围"
+              value={scope ?? activeProject}
+              onChange={(e) => setScope(e.target.value === "*" ? "*" : e.target.value)}
+            >
+              <option value="*">全部项目</option>
+              {!activeProject && <option value="">未归类</option>}
+              {projectOptions.map((o) => (
+                <option key={o.project.id} value={o.project.id}>
+                  {o.path}
+                </option>
+              ))}
+            </select>
+          </div>
+          {visibleNotes.length === 0 ? (
+            <div className="note-pop-empty">
+              {notes.length === 0 ? "还没有记录，写点什么就会出现在这里" : "这个项目下还没有记录"}
+            </div>
           ) : (
             <div className="note-pop-list">
-              {notes.map((n) => (
+              {visibleNotes.map((n) => (
                 <button
                   key={n.id}
                   type="button"

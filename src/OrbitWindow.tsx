@@ -28,6 +28,14 @@ export default function OrbitWindow() {
   const [selected,select] = useState<WheelFunction>();
   const [query,search] = useState("");
   const back = () => invoke("orbit_dock",{docked:false});
+
+  // 无边框窗口没有标题栏，得自己提供拖动区
+  function dragOrbit(e: React.PointerEvent<HTMLElement>) {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, input, select, textarea, a")) return;
+    void invoke("start_window_drag").catch(() => {});
+  }
   useEffect(()=>{
     if(layout!=="docked")return;
     function escape(e:KeyboardEvent){ if(e.key==="Escape")void back(); }
@@ -131,7 +139,7 @@ export default function OrbitWindow() {
   if(layout==="docked"){
     const picking=selected==="switch-project";
     const matches=data.projects.filter(p=>p.name.toLowerCase().includes(query.trim().toLowerCase()));
-    return <div className="orbit-tools" onClick={e=>{if(e.target===e.currentTarget)void invoke("hide_orbit")}}>
+    return <div className="orbit-tools" onPointerDown={dragOrbit} onClick={e=>{if(e.target===e.currentTarget)void invoke("hide_orbit")}}>
       <nav>
         <button title="返回轮盘" aria-label="返回轮盘" onClick={()=>void back()}><OrbitIcon name="ring"/></button>
         <hr/>
@@ -147,6 +155,10 @@ export default function OrbitWindow() {
   }
   return (
     <div className="orbit-window">
+      {/* 无边框窗口没有标题栏，这条细栏专门用来拖动轮盘 */}
+      <div className="orbit-dragbar" onPointerDown={dragOrbit} title="按住可拖动轮盘">
+        <span/>
+      </div>
       <Wheel
         key={session}
         mode="orbit"

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   ensureTaskMarkers, parseTaskLine, parseNoteTasks, toggleTaskInBody, findTaskLine,
   assetIdsIn, summaryOf, plainText, toRichHtml, insertAt, wrapSelection, toggleLinePrefix,
-  markdownImage, splitDataUrl, stripTaskMarkers,
+  markdownImage, splitDataUrl, stripTaskMarkers, indentSelection,
 } from '../../src/noteText.ts';
 
 let n = 0;
@@ -118,3 +118,55 @@ assert.equal(splitDataUrl('not base64 <'), null);
 assert.deepEqual(assetIdsIn('a ![x](note-asset://12345678-1234-1234-1234-123456789012) ![y](note-asset://12345678-1234-1234-1234-123456789012)'), ['12345678-1234-1234-1234-123456789012']);
 
 console.log('note: checks passed');
+
+// ---- Tab 缩进：单行插入 / 光标前有缩进时回删 ----
+const s1 = indentSelection({ body: 'abc', start: 1, end: 1 }, false);
+assert.equal(s1.body, '  abc', '单行缩进插入两个空格');
+assert.equal(s1.start, 3, '光标随缩进右移');
+const s2 = indentSelection({ body: '  abc', start: 2, end: 2 }, true);
+assert.equal(s2.body, 'abc', '光标前有缩进则整块去掉');
+assert.equal(s2.start, 0, '光标左移');
+const s3 = indentSelection({ body: 'abc', start: 1, end: 1 }, true);
+assert.equal(s3.body, 'abc', '没有缩进时反缩进不改内容');
+
+// ---- Tab 缩进：多行选区整块处理，选区范围保持 ----
+const multi = { body: 'a\nb\nc', start: 0, end: 5 };
+const m1 = indentSelection(multi, false);
+assert.equal(m1.body, '  a\n  b\n  c', '多行每行都加缩进');
+assert.equal(m1.start, 0, '选区起点不动');
+assert.equal(m1.end, 11, '选区终点覆盖全部新增缩进');
+
+// 只选中间两行
+const part = { body: 'a\nb\nc', start: 2, end: 4 };
+const m2 = indentSelection(part, false);
+assert.equal(m2.body, 'a\n  b\n  c', '从第二行起才缩进');
+assert.equal(m2.start, 2, '起点在行首时保持行首（不插入到缩进中间）');
+
+// 多行反缩进
+const m3 = indentSelection({ body: '  a\n  b', start: 0, end: 7 }, true);
+assert.equal(m3.body, 'a\nb', '多行反缩进去掉每行缩进');
+assert.equal(m3.start, 0, '起点不动');
+assert.equal(m3.end, 3, '终点按删除量收缩');
+
+// 混合缩进：只去掉实际存在的
+const m4 = indentSelection({ body: '  a\nb', start: 0, end: 5 }, true);
+assert.equal(m4.body, 'a\nb', '没缩进的行原样保留');
+
+// ---- 回车续写：列表 / 待办 / 有序列表 / 引用，空条目退出 ----
+// 直接测 noteText 里的解析器，确认空条目和带 ID 的情况都能识别
+const empty = parseTaskLine('- [ ] ');
+assert.ok(empty, '空待办条目仍能解析出行结构');
+assert.equal(empty.text, '', '空条目的文本为空');
+const t1 = parseTaskLine('- [ ] 有内容');
+assert.ok(t1, '有内容的待办能解析');
+assert.equal(t1.text, '有内容');
+const t2 = parseTaskLine('- [ ] 有内容 <!--td:abc123-->');
+assert.ok(t2, '带自动 ID 的待办能解析');
+assert.equal(t2.id, 'abc123', 'ID 被正确取出');
+assert.equal(t2.text, '有内容', '文本不含注释');
+
+// 列表前缀切换（回车续写依赖同样的前缀判断）
+const lp = toggleLinePrefix({ body: 'abc', start: 0, end: 0 }, '- ');
+assert.equal(lp.body, '- abc');
+const lp2 = toggleLinePrefix({ body: '- abc', start: 2, end: 2 }, '- ');
+assert.equal(lp2.body, 'abc', '已有前缀时去掉');

@@ -138,8 +138,8 @@ pub fn target_is_higher_integrity(pid: u32) -> bool {
     }
 }
 
-/// 把窗口放到主屏工作区上方居中（全部物理像素，绕开 Tauri 位置/DPI 换算差异）
-pub fn position_top_center(hwnd: isize, top_ratio: f64) -> String {
+/// 把窗口放到主屏工作区上方居中，并强制恢复固定尺寸（全部物理像素，绕开 Tauri 位置/DPI 换算差异）
+pub fn position_top_center(hwnd: isize, top_ratio: f64, fixed_w: f64, fixed_h: f64, scale: f64) -> String {
     unsafe {
         let mut wa = RECT {
             left: 0,
@@ -160,8 +160,11 @@ pub fn position_top_center(hwnd: isize, top_ratio: f64) -> String {
             bottom: 0,
         };
         GetWindowRect(hwnd as _, &mut wr);
-        let w = wr.right - wr.left;
-        let h = wr.bottom - wr.top;
+        let old_w = wr.right - wr.left;
+        let old_h = wr.bottom - wr.top;
+        // 逻辑尺寸 → 物理像素，避免 200% 缩放时尺寸翻倍
+        let w = (fixed_w * scale).round() as i32;
+        let h = (fixed_h * scale).round() as i32;
         let x = wa.left + ((wa.right - wa.left) - w) / 2;
         let y = wa.top + (((wa.bottom - wa.top) as f64) * top_ratio) as i32;
         let ok = SetWindowPos(
@@ -169,16 +172,18 @@ pub fn position_top_center(hwnd: isize, top_ratio: f64) -> String {
             std::ptr::null_mut(),
             x,
             y,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            w,
+            h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
         );
         format!(
-            "workarea=({},{})-({},{}) size={}x{} pos=({},{}) ok={}",
-            wa.left, wa.top, wa.right, wa.bottom, w, h, x, y, ok
+            "workarea=({},{})-({},{}) old={}x{} fixed={}x{} scale={scale} pos=({},{}) ok={}",
+            wa.left, wa.top, wa.right, wa.bottom, old_w, old_h, w, h, x, y, ok
         )
     }
 }
+
+
 
 /// 把窗口放到主屏工作区正中间
 pub fn position_center(hwnd: isize) -> String {

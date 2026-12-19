@@ -116,7 +116,8 @@ export default function Manager() {
     }
     if (p === "handoff") {
       setPage("workbench");
-      setHandoff("browse");
+      setScope("*");
+      setHandoff("quick");
       return;
     }
     if (p === "home") {

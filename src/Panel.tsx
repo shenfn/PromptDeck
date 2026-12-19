@@ -3,7 +3,7 @@ import Composer from "./Composer";
 import Wheel from "./Wheel";
 import Handoff, { loadDocs, type Doc } from "./Handoff";
 import { Markdown } from "./Markdown";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Note, Prefs, Project, Prompt, RenderCtx, WheelFunction } from "./types";
@@ -34,6 +34,13 @@ type Overlay = {
 };
 
 export default function Panel() {
+  // 无边框窗口（decorations:false）没有系统标题栏，得自己提供拖动区
+  function startDrag(e: ReactPointerEvent<HTMLElement>) {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, input, select, textarea, a, label")) return;
+    void invoke("start_window_drag").catch(() => {});
+  }
   const [wheel, openWheel] = useState<"panel" | null>(null);
   const [available, setAvailable] = useState(true);
   const [inbox, showInbox] = useState(false);
@@ -423,7 +430,9 @@ export default function Panel() {
       }
       if (e.ctrlKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        setHandoff("quick");
+        // 面板窗口只有 680x520，塞不下交接弹窗；改到管理中心打开（窗口 1080x720）
+        setFlash("交接已转到管理中心打开");
+        invoke("manager_nav", { page: "handoff" }).catch((err) => setFlash("打开交接失败：" + String(err)));
         return;
       }
       if (e.key === "Escape") {
@@ -645,7 +654,7 @@ export default function Panel() {
           onClose={closeWheel}
         />
       )}
-      <div className="search-row">
+      <div className="search-row" onPointerDown={startDrag} title="按住空白处可拖动窗口">
         <input
           ref={inputRef}
           className="search"

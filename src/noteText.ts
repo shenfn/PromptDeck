@@ -305,6 +305,78 @@ export function toggleLinePrefix(state: EditState, prefix: string): EditState {
   };
 }
 
+const INDENT = "  ";
+
+/**
+ * Tab / Shift+Tab 缩进。
+ * 有选区且跨多行时：整块每行加/去缩进；否则在光标处插入/删除缩进。
+ * 缩进统一用两个空格（和 Markdown 列表的子项对齐习惯一致）。
+ */
+export function indentSelection(state: EditState, outdent: boolean): EditState {
+  const [s, e] = clampSel(state.body, state.start, state.end);
+  const lineStart = state.body.lastIndexOf("\n", s - 1) + 1;
+  const multiline = state.body.slice(s, e).includes("\n");
+
+  if (!multiline) {
+    if (!outdent) {
+      // 缩进是行首行为：把缩进插到行首，而不是光标处
+      const body = state.body.slice(0, lineStart) + INDENT + state.body.slice(lineStart);
+      return {
+        body,
+        start: s + INDENT.length,
+        end: e + INDENT.length,
+      };
+    }
+    // 往回删：行首有缩进就整块去掉，否则删光标前一个空格
+    if (state.body.slice(lineStart, lineStart + INDENT.length) === INDENT) {
+      return {
+        body: state.body.slice(0, lineStart) + state.body.slice(lineStart + INDENT.length),
+        start: Math.max(lineStart, s - INDENT.length),
+        end: Math.max(lineStart, e - INDENT.length),
+      };
+    }
+    const before = state.body.slice(Math.max(lineStart, s - 1), s);
+    const drop = before === " " ? 1 : 0;
+    if (!drop) return state;
+    return {
+      body: state.body.slice(0, s - drop) + state.body.slice(s),
+      start: s - drop,
+      end: Math.max(s - drop, e - drop),
+    };
+  }
+
+  // 多行：对选区覆盖的每一行做同样处理，并保持选区范围
+  const lastLineEnd = (() => {
+    const idx = state.body.indexOf("\n", e);
+    return idx < 0 ? state.body.length : idx;
+  })();
+  const block = state.body.slice(lineStart, lastLineEnd);
+  const lines = block.split("\n");
+  let totalDelta = 0;
+  const next = lines.map((line) => {
+    if (outdent) {
+      const drop = line.startsWith(INDENT) ? INDENT.length : line.startsWith(" ") ? 1 : 0;
+      totalDelta -= drop;
+      return line.slice(drop);
+    }
+    totalDelta += INDENT.length;
+    return INDENT + line;
+  });
+  const body = state.body.slice(0, lineStart) + next.join("\n") + state.body.slice(lastLineEnd);
+  // 起点所在行的缩进变化量：决定光标要不要跟着移
+  const startLineIdx = state.body.slice(lineStart, s).split("\n").length - 1;
+  const startLineOld = lines[startLineIdx] ?? "";
+  const startLineNew = next[startLineIdx] ?? "";
+  const atLineStart = s === 0 || state.body[s - 1] === "\n";
+  // 光标就在行首时，缩进加在它前面，光标保持行首；否则跟随缩进偏移
+  const startDelta = atLineStart ? 0 : startLineNew.length - startLineOld.length;
+  return {
+    body,
+    start: Math.max(lineStart, s + startDelta),
+    end: Math.max(lineStart, e + totalDelta),
+  };
+}
+
 /** 把一段文本转成 Markdown 引用片段（多为图片） */
 export function markdownImage(alt: string, assetId: string): string {
   const safe = alt.replace(/[\[\]\n]/g, " ").trim() || "图片";

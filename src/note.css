@@ -81,6 +81,18 @@
   overflow: hidden;
 }
 
+.note-pop-scope {
+  flex: none;
+  padding: 8px 8px 6px;
+  border-bottom: 1px solid var(--pd-line-2);
+}
+
+.note-pop-scope .ui-select {
+  width: 100%;
+  height: 30px;
+  font-size: 12.5px;
+}
+
 .note-pop-list {
   flex: 1;
   min-height: 0;
@@ -255,47 +267,69 @@
   overflow: hidden;
 }
 
-.note-text {
+/* 正文编辑区（CodeMirror 6）：位置和外观接替原来的 .note-text */
+
+.note-text-cm {
   flex: 1;
-  width: 100%;
+  min-width: 0;
   min-height: 0;
-  padding: 12px 20px;
-  border: 0;
-  outline: none;
-  resize: none;
+  display: flex;
+  overflow: hidden;
+}
+
+.note-text-cm.is-disabled {
+  opacity: .6;
+}
+
+.note-text-cm .cm-editor {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   background: transparent;
   color: var(--pd-text);
-  font: inherit;
-  font-family: inherit;
   font-size: 16px;
+}
+
+.note-text-cm .cm-editor.cm-focused {
+  outline: none;
+}
+
+.note-text-cm .cm-editor .cm-scroller {
+  font-family: inherit;
   line-height: 1.9;
   overflow: auto;
-  user-select: text;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  tab-size: 4;
   scrollbar-width: thin;
   scrollbar-color: #cfccc4 transparent;
 }
-.note-text::placeholder {
+
+.note-text-cm .cm-editor .cm-content {
+  padding: 12px 20px;
+  caret-color: var(--pd-text);
+  user-select: text;
+  tab-size: 4;
+}
+
+.note-text-cm .cm-editor .cm-line {
+  padding: 0;
+}
+
+.note-text-cm .cm-editor .cm-placeholder {
   color: #93a0a7;
 }
-.note-text:disabled {
-  opacity: .6;
-}
-.note-text::-webkit-scrollbar,
+
+.note-text-cm .cm-editor .cm-scroller::-webkit-scrollbar,
 .note-preview::-webkit-scrollbar,
 .note-pop-list::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
-.note-text::-webkit-scrollbar-thumb,
+.note-text-cm .cm-editor .cm-scroller::-webkit-scrollbar-thumb,
 .note-preview::-webkit-scrollbar-thumb,
 .note-pop-list::-webkit-scrollbar-thumb {
   background: #cfccc4;
   border-radius: 4px;
 }
-.note-text::-webkit-scrollbar-track,
+.note-text-cm .cm-editor .cm-scroller::-webkit-scrollbar-track,
 .note-preview::-webkit-scrollbar-track,
 .note-pop-list::-webkit-scrollbar-track {
   background: transparent;
@@ -363,16 +397,52 @@
 .note-list li {
   margin: 2px 0;
 }
+
+/* 嵌套列表：缩进 + 竖线引导（参考 Obsidian） */
+.note-list .note-list {
+  position: relative;
+  margin: 2px 0 2px 0;
+  padding-left: 18px;
+}
+.note-list .note-list::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--pd-line);
+}
+
 .note-task {
   list-style: none;
   display: flex;
-  gap: 6px;
+  gap: 7px;
   align-items: flex-start;
   margin-left: -18px;
 }
 .note-box {
   flex: none;
-  color: var(--pd-deep-2);
+  width: 15px;
+  height: 15px;
+  margin-top: 4px;
+  border: 1.5px solid #b8bcc2;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  color: #fff;
+  background: transparent;
+}
+.note-task:has(.note-task-done) .note-box {
+  background: var(--pd-primary);
+  border-color: var(--pd-primary);
+}
+.note-task-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .note-task-done {
   color: var(--pd-text-3);
@@ -468,4 +538,57 @@
     padding: 0 6px;
     font-size: 11.5px;
   }
+}
+
+/* ---------- Live Preview 装饰（cmLivePreview.ts） ---------- */
+
+.note-text-cm .cm-md-h1 { font-size: 1.4em; font-weight: 650; color: var(--pd-deep); }
+.note-text-cm .cm-md-h2 { font-size: 1.22em; font-weight: 650; color: var(--pd-deep); }
+.note-text-cm .cm-md-h3 { font-size: 1.08em; font-weight: 650; color: var(--pd-deep); }
+.note-text-cm .cm-md-strong { font-weight: 700; }
+.note-text-cm .cm-md-em { font-style: italic; }
+.note-text-cm .cm-md-code {
+  background: #e7eeef;
+  color: #204458;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: .92em;
+}
+.note-text-cm .cm-md-quote {
+  border-left: 3px solid #e7a078;
+  padding-left: 10px !important;
+  color: var(--pd-text-2);
+}
+.note-text-cm .cm-list-bullet {
+  display: inline-block;
+  width: .85em;
+  color: var(--pd-text-3);
+  user-select: none;
+}
+
+/* 可点复选框：外观对齐预览区的 .note-box */
+.note-text-cm .cm-task-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-right: 6px;
+  border: 1.5px solid #b8bcc2;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1;
+  color: #fff;
+  background: transparent;
+  cursor: pointer;
+  vertical-align: -2px;
+  user-select: none;
+}
+.note-text-cm .cm-task-box.is-done {
+  background: var(--pd-primary);
+  border-color: var(--pd-primary);
+}
+.note-text-cm .cm-task-done {
+  color: var(--pd-text-3);
+  text-decoration: line-through;
 }
